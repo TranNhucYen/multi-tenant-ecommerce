@@ -1,0 +1,10 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+allowBuilds:
+  "@parcel/watcher": true
+  '@scarf/scarf': true
+  "@swc/core": true
+  argon2: true
+  pnpm: true
+  unrs-resolver: true
