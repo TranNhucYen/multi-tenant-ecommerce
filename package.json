@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "turbo run dev",
     "dev:web": "turbo run dev --filter=web",
+    "dev:customers": "turbo run dev --filter=customers",
     "dev:api": "turbo run dev --filter=api",
     "build": "turbo run build",
     "test": "turbo run test",

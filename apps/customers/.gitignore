@@ -1,0 +1,9 @@
+/node_modules
+/.next/
+/out/
+/build
+/coverage
+.env*
+.turbo
+next-env.d.ts
+*.tsbuildinfo
