@@ -1,133 +1,109 @@
-# Turborepo starter with NestJS and Next.js
+# Multi-tenant Ecommerce
 
-This is a community-maintained example. If you experience a problem, please submit a pull request with a fix. GitHub Issues will be closed.
+A multi-tenant store-management platform for independent businesses. Each business operates its own storefront and manages its own catalog, inventory, customers, orders, payments, shipping, purchasing, cashbook, and promotions. It is not a marketplace that connects multiple sellers to shared customers, like Shopee.
 
-## Using this example
 
-Use Node.js 26.12.0 or newer and pnpm 12.14.0 (the version pinned in `packageManager`). Create the example, then install dependencies and start development from its root:
+## Monorepo
 
-```bash
-npx create-turbo@latest -e with-nestjs
-cd with-nestjs
-pnpm install
-pnpm dev
-```
+This repository uses pnpm workspaces and Turborepo.
 
-If you choose a different directory name when prompted, use that directory instead. The NestJS API runs at [localhost:3000](http://localhost:3000), and the Next.js frontend runs at [localhost:3001](http://localhost:3001). Turborepo builds shared packages before starting development tasks.
-
-## What's inside?
-
-This Turborepo includes the following packages and apps:
-
-### Apps and Packages
-
-```shell
+~~~text
 .
-├── apps
-│   ├── api                       # NestJS app (https://nestjs.com).
-│   └── web                       # Next.js app (https://nextjs.org).
-└── packages
-    ├── @repo/api                 # Shared NestJS resources.
-    ├── @repo/eslint-config       # ESLint configurations (includes Prettier)
-    ├── @repo/jest-config         # Jest configurations
-    ├── @repo/typescript-config   # tsconfig.json files used throughout the monorepo
-    └── @repo/ui                  # Shareable React component library.
-```
+├── apps/
+│   ├── api/                  # NestJS API and Prisma database schema
+│   └── web/                  # Next.js web application
+├── packages/
+│   ├── api/                  # Shared API types and resources
+│   ├── ui/                   # Shared UI components
+│   ├── eslint-config/        # Shared ESLint configuration
+│   ├── jest-config/          # Shared Jest configuration
+│   └── typescript-config/    # Shared TypeScript configuration
+└── .agents/architecture/     # Database and business design documents
+~~~
 
-Each package and application is mostly written in [TypeScript](https://www.typescriptlang.org/).
+Run workspace commands from the repository root.
 
-### Utilities
+## Prerequisites
 
-This Turborepo has some additional tools already set up for you:
+- Node.js 26.12 or newer
+- pnpm 12.14
+- PostgreSQL database
 
-- [TypeScript](https://www.typescriptlang.org/) for static type safety
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-- [Jest](https://jestjs.io/) for testing
+Install workspace dependencies:
 
-### Commands
+~~~bash
+pnpm install
+~~~
 
-Run these commands from the monorepo root.
+## PostgreSQL and Prisma
 
-#### Build
+### 1. Configure the connection URL
 
-```bash
-# Build all apps and packages that have a `build` script.
-pnpm build
-```
+Create or update `apps/api/.env`:
 
-#### Develop
+~~~env
+DATABASE_URL="postgresql://<user>:<password>@localhost:<port>/multi_tenant_ecommerce?schema=public"
+~~~
 
-```bash
-# Run development servers for all apps and packages that have a `dev` script.
-pnpm dev
-```
+Do not commit `.env` files.
 
-#### Test
+### 2. Prisma packages
 
-```bash
-# Run unit tests for all apps and packages that have a `test` script.
-pnpm test
+The API uses Prisma ORM 7:
 
-# Run end-to-end tests for all apps and packages that have a `test:e2e` script.
-pnpm test:e2e
-```
+~~~powershell
+pnpm --filter api add @prisma/client@7
+pnpm --filter api add -D prisma@7 dotenv
+~~~
 
-See `@repo/jest-config` to customize test behavior.
+- `@prisma/client` is used by NestJS to query PostgreSQL.
+- `prisma` provides schema, migration, validation, and generation commands.
+- `dotenv` loads `DATABASE_URL` for Prisma CLI configuration.
 
-#### Lint
+### 3. Prisma files
 
-```bash
-# Lint all apps and packages that have a `lint` script.
-pnpm lint
-```
+The current Prisma setup lives in `apps/api`:
 
-See `@repo/eslint-config` to customize lint behavior.
+- `prisma/schema.prisma`: the Prisma data model.
+- `prisma7.config.ts`: Prisma CLI configuration.
+- `prisma/migrations/`: versioned database migrations.
+- `src/generated/prisma/`: generated Prisma Client. Do not edit or commit this directory.
 
-#### Check types
+Validate the schema without changing the database:
 
-```bash
-# Type-check all apps and packages that have a `check-types` script.
-pnpm check-types
-```
+~~~powershell
+pnpm --filter api exec prisma validate --config prisma7.config.ts
+~~~
 
-#### Format
+### 4. Create and apply migrations
 
-```bash
-# Format supported TypeScript, TSX, and Markdown files.
-pnpm format
-```
+Create a migration file without applying it:
 
-See `@repo/eslint-config/prettier-base` to customize formatting.
+~~~powershell
+pnpm --filter api exec prisma migrate dev --name <migration_name> --create-only --config prisma7.config.ts
+~~~
 
-### Remote Caching
+Review the generated SQL. Add PostgreSQL-only features, such as `CHECK` constraints, partial indexes, or functional indexes, to that migration when needed.
 
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
+Apply pending migrations to the local development database:
 
-Turborepo can use [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines and CI.
+~~~powershell
+pnpm --filter api exec prisma migrate dev --config prisma7.config.ts
+~~~
 
-By default, Turborepo caches locally. To enable Remote Caching, create a [Vercel account](https://vercel.com/signup?utm_source=turborepo-examples), then authenticate:
+Generate Prisma Client after changing `schema.prisma`:
 
-```bash
-pnpm turbo login
-```
+~~~powershell
+pnpm --filter api exec prisma generate --config prisma7.config.ts
+~~~
 
-Next, link the repository to Remote Cache from the repository root:
+## Common Commands
 
-```bash
-pnpm turbo link
-```
-
-## Useful Links
-
-This example takes inspiration from the [with-nextjs](https://github.com/vercel/turborepo/tree/main/examples/with-nextjs) Turborepo example and the [01-cats-app](https://github.com/nestjs/nest/tree/master/sample/01-cats-app) NestJS sample.
-
-Learn more about Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+~~~bash
+pnpm dev          # Start all development tasks
+pnpm dev:api      # Start the NestJS API
+pnpm dev:web      # Start the Next.js app
+pnpm lint         # Run linting
+pnpm check-types  # Run TypeScript checks
+pnpm test         # Run unit tests
+~~~

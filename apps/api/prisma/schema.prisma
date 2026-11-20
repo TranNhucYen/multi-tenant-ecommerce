@@ -1,0 +1,1203 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserType {
+  seller
+  admin
+
+  @@map("user_type")
+}
+
+enum AdminRoleType {
+  super_admin
+  manager
+  operator
+
+  @@map("admin_role_type")
+}
+
+enum UserStatu {
+  active
+  locked
+
+  @@map("user_status")
+}
+
+enum StoreStatu {
+  active
+  suspended
+
+  @@map("store_status")
+}
+
+enum MemberStatu {
+  active
+  inactive
+
+  @@map("member_status")
+}
+
+enum MediaType {
+  image
+  video
+  file
+
+  @@map("media_type")
+}
+
+enum StoreMediaKind {
+  logo
+  banner
+
+  @@map("store_media_kind")
+}
+
+enum PaymentMethodType {
+  cash
+  bank_transfer
+  card
+  e_wallet
+  cod
+  other
+
+  @@map("payment_method_type")
+}
+
+enum ProductStatu {
+  active
+  hidden
+
+  @@map("product_status")
+}
+
+enum OrderChannel {
+  online
+  pos
+  manual
+
+  @@map("order_channel")
+}
+
+enum OrderStatu {
+  pending
+  confirmed
+  processing
+  completed
+  cancelled
+
+  @@map("order_status")
+}
+
+enum StockDeductionTiming {
+  created
+  confirmed
+
+  @@map("stock_deduction_timing")
+}
+
+enum PaymentStatu {
+  unpaid
+  partial
+  paid
+  refunded
+
+  @@map("payment_status")
+}
+
+enum InvoiceStatu {
+  issued
+  voided
+
+  @@map("invoice_status")
+}
+
+enum DocumentStatu {
+  draft
+  completed
+  cancelled
+
+  @@map("document_status")
+}
+
+enum ShipmentStatu {
+  pending
+  picked_up
+  in_transit
+  delivered
+  failed
+  returned
+
+  @@map("shipment_status")
+}
+
+enum StockMovementType {
+  purchase_in
+  sale_out
+  sales_return_in
+  purchase_return_out
+  damaged
+  adjustment
+  order_cancel_in
+  initial
+
+  @@map("stock_movement_type")
+}
+
+enum StockReferenceType {
+  order
+  purchase_order
+  sales_return
+  purchase_return
+  stock_check
+
+  @@map("stock_reference_type")
+}
+
+enum CashReferenceType {
+  order_payment
+  purchase_invoice
+  sales_return
+  purchase_return
+
+  @@map("cash_reference_type")
+}
+
+enum StockCheckStatu {
+  draft
+  completed
+  cancelled
+
+  @@map("stock_check_status")
+}
+
+enum PurchaseOrderStatu {
+  draft
+  ordered
+  received
+  cancelled
+
+  @@map("purchase_order_status")
+}
+
+enum CashTransactionType {
+  receipt
+  payment
+
+  @@map("cash_transaction_type")
+}
+
+enum TicketStatu {
+  open
+  in_progress
+  resolved
+  closed
+
+  @@map("ticket_status")
+}
+
+enum PromotionScope {
+  order
+  product
+
+  @@map("promotion_scope")
+}
+
+enum PromotionDiscountType {
+  percentage
+  fixed_amount
+
+  @@map("promotion_discount_type")
+}
+
+enum PromotionStatu {
+  draft
+  active
+  inactive
+
+  @@map("promotion_status")
+}
+
+model User {
+  id        BigInt         @id @default(autoincrement())
+  email     String
+  password  String
+  fullName  String         @map("full_name")
+  phone     String?
+  type      UserType
+  adminRole AdminRoleType? @map("admin_role")
+  status    UserStatu      @default(active)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([email])
+  @@map("users")
+}
+
+model Store {
+  id          BigInt     @id @default(autoincrement())
+  ownerId     BigInt     @map("owner_id")
+  name        String
+  slug        String
+  description String?
+  phone       String?
+  email       String?
+  address     String?
+  taxCode     String?    @map("tax_code")
+  status      StoreStatu @default(active)
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime   @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([slug])
+  @@index([ownerId], map: "idx_stores_owner")
+  @@map("stores")
+}
+
+model StoreDomain {
+  id        BigInt   @id @default(autoincrement())
+  storeId   BigInt   @map("store_id")
+  domain    String
+  isPrimary Boolean  @default(false) @map("is_primary")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([domain])
+  @@index([storeId], map: "idx_store_domains_store")
+  @@map("store_domains")
+}
+
+model StoreSetting {
+  storeId                    BigInt               @id @map("store_id")
+  currencyCode               String               @default("VND") @map("currency_code")
+  timezone                   String               @default("Asia/Ho_Chi_Minh")
+  orderCodePrefix            String               @default("DH") @map("order_code_prefix")
+  invoiceCodePrefix          String               @default("HD") @map("invoice_code_prefix")
+  invoiceTemplate            Json?                @map("invoice_template")
+  websiteConfig              Json?                @map("website_config")
+  lowStockThreshold          Int                  @default(5) @map("low_stock_threshold")
+  onlineRequiresConfirmation Boolean              @default(true) @map("online_requires_confirmation")
+  useProcessingStep          Boolean              @default(true) @map("use_processing_step")
+  deductStockAt              StockDeductionTiming @default(confirmed) @map("deduct_stock_at")
+  shippingEnabled            Boolean              @default(true) @map("shipping_enabled")
+  createdAt                  DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime             @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("store_settings")
+}
+
+model Media {
+  id        BigInt    @id @default(autoincrement())
+  storeId   BigInt    @map("store_id")
+  url       String
+  type      MediaType @default(image)
+  mimeType  String?   @map("mime_type")
+  sizeBytes BigInt?   @map("size_bytes")
+  altText   String?   @map("alt_text")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  storeMedias   StoreMedia[]
+  productMedias ProductMedia[]
+
+  @@unique([id, storeId])
+  @@map("media")
+}
+
+model StoreMedia {
+  storeId   BigInt         @map("store_id")
+  mediaId   BigInt         @map("media_id")
+  kind      StoreMediaKind
+  sortOrder Int            @default(0) @map("sort_order")
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  media Media @relation(fields: [mediaId, storeId], references: [id, storeId])
+
+  @@id([storeId, mediaId])
+  @@map("store_media")
+}
+
+model PaymentMethod {
+  id        BigInt            @id @default(autoincrement())
+  storeId   BigInt            @map("store_id")
+  name      String
+  type      PaymentMethodType
+  isActive  Boolean           @default(true) @map("is_active")
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  payments         Payment[]
+  cashTransactions CashTransaction[]
+
+  @@unique([id, storeId])
+  @@map("payment_methods")
+}
+
+model Permission {
+  id          BigInt  @id @default(autoincrement())
+  code        String
+  description String?
+
+  @@unique([code])
+  @@map("permissions")
+}
+
+model Role {
+  id        BigInt   @id @default(autoincrement())
+  storeId   BigInt   @map("store_id")
+  code      String?
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  storeMembers StoreMember[]
+
+  @@unique([id, storeId])
+  @@unique([storeId, code])
+  @@map("roles")
+}
+
+model RolePermission {
+  roleId       BigInt @map("role_id")
+  permissionId BigInt @map("permission_id")
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model StoreMember {
+  userId    BigInt      @map("user_id")
+  storeId   BigInt      @map("store_id")
+  roleId    BigInt      @map("role_id")
+  status    MemberStatu @default(active)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  roles            Role              @relation(fields: [roleId, storeId], references: [id, storeId])
+  stockMovements   StockMovement[]
+  stockChecks      StockCheck[]
+  orders           Order[]
+  orderStatusLogs  OrderStatusLog[]
+  salesReturns     SalesReturn[]
+  purchaseOrders   PurchaseOrder[]
+  purchaseReturns  PurchaseReturn[]
+  cashTransactions CashTransaction[]
+  promotions       Promotion[]
+
+  @@id([userId, storeId])
+  @@index([storeId, roleId], map: "idx_store_members_store_role")
+  @@map("store_members")
+}
+
+model Category {
+  id        BigInt   @id @default(autoincrement())
+  storeId   BigInt   @map("store_id")
+  name      String
+  isDefault Boolean  @default(false) @map("is_default")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  products Product[]
+
+  @@unique([id, storeId])
+  @@map("categories")
+}
+
+model Product {
+  id          BigInt       @id @default(autoincrement())
+  storeId     BigInt       @map("store_id")
+  categoryId  BigInt       @map("category_id")
+  name        String
+  description String?
+  specs       Json?
+  status      ProductStatu @default(active)
+  isPublished Boolean      @default(false) @map("is_published")
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  categories        Category           @relation(fields: [categoryId, storeId], references: [id, storeId])
+  productVariants   ProductVariant[]
+  productMedias     ProductMedia[]
+  promotionProducts PromotionProduct[]
+
+  @@unique([id, storeId])
+  @@index([storeId, categoryId], map: "idx_products_store_category")
+  @@map("products")
+}
+
+model ProductVariant {
+  id        BigInt       @id @default(autoincrement())
+  storeId   BigInt       @map("store_id")
+  productId BigInt       @map("product_id")
+  name      String
+  sku       String
+  costPrice Decimal      @default(0) @map("cost_price") @db.Decimal(15, 2)
+  status    ProductStatu @default(active)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  products               Product                 @relation(fields: [productId, storeId], references: [id, storeId])
+  variantUnits           VariantUnit[]
+  variantAttributeValues VariantAttributeValue[]
+  inventoryLevels        InventoryLevel[]
+  stockMovements         StockMovement[]
+  stockCheckItems        StockCheckItem[]
+  orderItems             OrderItem[]
+  purchaseOrderItems     PurchaseOrderItem[]
+  purchaseReturnItems    PurchaseReturnItem[]
+
+  @@unique([id, storeId])
+  @@unique([storeId, sku])
+  @@index([productId], map: "idx_variants_product")
+  @@map("product_variants")
+}
+
+model Unit {
+  id        BigInt   @id @default(autoincrement())
+  storeId   BigInt   @map("store_id")
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  variantUnits VariantUnit[]
+
+  @@unique([id, storeId])
+  @@map("units")
+}
+
+model VariantUnit {
+  id             BigInt   @id @default(autoincrement())
+  storeId        BigInt   @map("store_id")
+  variantId      BigInt   @map("variant_id")
+  unitId         BigInt   @map("unit_id")
+  conversionRate Int      @default(1) @map("conversion_rate")
+  isBase         Boolean  @default(false) @map("is_base")
+  price          Decimal  @db.Decimal(15, 2)
+  barcode        String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  productVariants ProductVariant @relation(fields: [variantId, storeId], references: [id, storeId])
+  units           Unit           @relation(fields: [unitId, storeId], references: [id, storeId])
+  cartItems       CartItem[]
+
+  @@unique([id, storeId])
+  @@unique([variantId, unitId])
+  @@unique([storeId, barcode])
+  @@map("variant_units")
+}
+
+model Attribute {
+  id        BigInt   @id @default(autoincrement())
+  storeId   BigInt   @map("store_id")
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  attributeValues AttributeValue[]
+
+  @@unique([id, storeId])
+  @@map("attributes")
+}
+
+model AttributeValue {
+  id          BigInt   @id @default(autoincrement())
+  storeId     BigInt   @map("store_id")
+  attributeId BigInt   @map("attribute_id")
+  value       String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  attributes             Attribute               @relation(fields: [attributeId, storeId], references: [id, storeId])
+  variantAttributeValues VariantAttributeValue[]
+
+  @@unique([id, attributeId, storeId])
+  @@map("attribute_values")
+}
+
+model VariantAttributeValue {
+  variantId        BigInt @map("variant_id")
+  attributeId      BigInt @map("attribute_id")
+  attributeValueId BigInt @map("attribute_value_id")
+  storeId          BigInt @map("store_id")
+
+  productVariants ProductVariant @relation(fields: [variantId, storeId], references: [id, storeId])
+  attributeValues AttributeValue @relation(fields: [attributeValueId, attributeId, storeId], references: [id, attributeId, storeId])
+
+  @@id([variantId, attributeId])
+  @@index([attributeValueId], map: "idx_vav_attribute_value")
+  @@map("variant_attribute_values")
+}
+
+model ProductMedia {
+  productId BigInt   @map("product_id")
+  mediaId   BigInt   @map("media_id")
+  storeId   BigInt   @map("store_id")
+  sortOrder Int      @default(0) @map("sort_order")
+  isPrimary Boolean  @default(false) @map("is_primary")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  products Product @relation(fields: [productId, storeId], references: [id, storeId])
+  media    Media   @relation(fields: [mediaId, storeId], references: [id, storeId])
+
+  @@id([productId, mediaId])
+  @@index([productId, sortOrder], map: "idx_product_media_sort")
+  @@map("product_media")
+}
+
+model InventoryLevel {
+  variantId BigInt   @id @map("variant_id")
+  storeId   BigInt   @map("store_id")
+  quantity  Int      @default(0)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  productVariants ProductVariant @relation(fields: [variantId, storeId], references: [id, storeId])
+
+  @@index([storeId], map: "idx_inventory_levels_store")
+  @@map("inventory_levels")
+}
+
+model StockMovement {
+  id             BigInt              @id @default(autoincrement())
+  storeId        BigInt              @map("store_id")
+  variantId      BigInt              @map("variant_id")
+  type           StockMovementType
+  quantityChange Int                 @map("quantity_change")
+  quantityAfter  Int                 @map("quantity_after")
+  referenceType  StockReferenceType? @map("reference_type")
+  referenceId    BigInt?             @map("reference_id")
+  note           String?
+  createdBy      BigInt?             @map("created_by")
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  productVariants ProductVariant @relation(fields: [variantId, storeId], references: [id, storeId])
+  storeMembers    StoreMember?   @relation(fields: [createdBy, storeId], references: [userId, storeId])
+
+  @@index([storeId, variantId, createdAt], map: "idx_stock_movements_variant_time")
+  @@index([referenceType, referenceId], map: "idx_stock_movements_reference")
+  @@map("stock_movements")
+}
+
+model StockCheck {
+  id          BigInt          @id @default(autoincrement())
+  storeId     BigInt          @map("store_id")
+  code        String
+  status      StockCheckStatu @default(draft)
+  note        String?
+  createdBy   BigInt          @map("created_by")
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime        @default(now()) @map("updated_at") @db.Timestamptz(6)
+  completedAt DateTime?       @map("completed_at") @db.Timestamptz(6)
+
+  storeMembers    StoreMember      @relation(fields: [createdBy, storeId], references: [userId, storeId])
+  stockCheckItems StockCheckItem[]
+
+  @@unique([id, storeId])
+  @@unique([storeId, code])
+  @@map("stock_checks")
+}
+
+model StockCheckItem {
+  id              BigInt    @id @default(autoincrement())
+  storeId         BigInt    @map("store_id")
+  stockCheckId    BigInt    @map("stock_check_id")
+  variantId       BigInt    @map("variant_id")
+  systemQuantity  Int       @map("system_quantity")
+  startedAt       DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  countedQuantity Int?      @map("counted_quantity")
+  difference      Int?
+  countedAt       DateTime? @map("counted_at") @db.Timestamptz(6)
+  note            String?
+
+  stockChecks     StockCheck     @relation(fields: [stockCheckId, storeId], references: [id, storeId])
+  productVariants ProductVariant @relation(fields: [variantId, storeId], references: [id, storeId])
+
+  @@unique([stockCheckId, variantId])
+  @@map("stock_check_items")
+}
+
+model CustomerGroup {
+  id        BigInt   @id @default(autoincrement())
+  storeId   BigInt   @map("store_id")
+  name      String
+  isDefault Boolean  @default(false) @map("is_default")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customers Customer[]
+
+  @@unique([id, storeId])
+  @@map("customer_groups")
+}
+
+model Customer {
+  id              BigInt    @id @default(autoincrement())
+  storeId         BigInt    @map("store_id")
+  customerGroupId BigInt    @map("customer_group_id")
+  fullName        String    @map("full_name")
+  phone           String?
+  email           String?
+  password        String?
+  status          UserStatu @default(active)
+  note            String?
+  isDefault       Boolean   @default(false) @map("is_default")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  customerGroups       CustomerGroup         @relation(fields: [customerGroupId, storeId], references: [id, storeId])
+  customerAddresss     CustomerAddress[]
+  carts                Cart[]
+  orders               Order[]
+  promotionRedemptions PromotionRedemption[]
+
+  @@unique([id, storeId])
+  @@index([storeId, phone], map: "idx_customers_store_phone")
+  @@index([storeId, customerGroupId], map: "idx_customers_store_group")
+  @@map("customers")
+}
+
+model CustomerAddress {
+  id            BigInt   @id @default(autoincrement())
+  storeId       BigInt   @map("store_id")
+  customerId    BigInt   @map("customer_id")
+  receiverName  String   @map("receiver_name")
+  receiverPhone String   @map("receiver_phone")
+  province      String
+  district      String
+  ward          String
+  addressLine   String   @map("address_line")
+  isDefault     Boolean  @default(false) @map("is_default")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  customers Customer @relation(fields: [customerId, storeId], references: [id, storeId])
+
+  @@index([customerId], map: "idx_customer_addresses_customer")
+  @@map("customer_addresses")
+}
+
+model Cart {
+  id         BigInt   @id @default(autoincrement())
+  storeId    BigInt   @map("store_id")
+  customerId BigInt   @map("customer_id")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  customers Customer   @relation(fields: [customerId, storeId], references: [id, storeId])
+  cartItems CartItem[]
+
+  @@unique([id, storeId])
+  @@unique([customerId])
+  @@map("carts")
+}
+
+model CartItem {
+  cartId        BigInt   @map("cart_id")
+  variantUnitId BigInt   @map("variant_unit_id")
+  storeId       BigInt   @map("store_id")
+  quantity      Int
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  carts        Cart        @relation(fields: [cartId, storeId], references: [id, storeId])
+  variantUnits VariantUnit @relation(fields: [variantUnitId, storeId], references: [id, storeId])
+
+  @@id([cartId, variantUnitId])
+  @@map("cart_items")
+}
+
+model Order {
+  id              BigInt       @id @default(autoincrement())
+  storeId         BigInt       @map("store_id")
+  code            String
+  customerId      BigInt       @map("customer_id")
+  createdBy       BigInt?      @map("created_by")
+  channel         OrderChannel
+  status          OrderStatu   @default(pending)
+  paymentStatus   PaymentStatu @default(unpaid) @map("payment_status")
+  subtotal        Decimal      @db.Decimal(15, 2)
+  discountAmount  Decimal      @default(0) @map("discount_amount") @db.Decimal(15, 2)
+  shippingFee     Decimal      @default(0) @map("shipping_fee") @db.Decimal(15, 2)
+  totalAmount     Decimal      @map("total_amount") @db.Decimal(15, 2)
+  receiverName    String?      @map("receiver_name")
+  receiverPhone   String?      @map("receiver_phone")
+  shippingAddress String?      @map("shipping_address")
+  note            String?
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  customers            Customer              @relation(fields: [customerId, storeId], references: [id, storeId])
+  storeMembers         StoreMember?          @relation(fields: [createdBy, storeId], references: [userId, storeId])
+  orderItems           OrderItem[]
+  orderStatusLogs      OrderStatusLog[]
+  payments             Payment[]
+  salesInvoices        SalesInvoice[]
+  salesReturns         SalesReturn[]
+  shipments            Shipment[]
+  promotionRedemptions PromotionRedemption[]
+
+  @@unique([id, storeId])
+  @@unique([storeId, code])
+  @@index([storeId, createdAt], map: "idx_orders_store_created")
+  @@index([storeId, status], map: "idx_orders_store_status")
+  @@index([storeId, customerId], map: "idx_orders_store_customer")
+  @@map("orders")
+}
+
+model OrderItem {
+  id             BigInt   @id @default(autoincrement())
+  storeId        BigInt   @map("store_id")
+  orderId        BigInt   @map("order_id")
+  variantId      BigInt   @map("variant_id")
+  productName    String   @map("product_name")
+  variantName    String   @map("variant_name")
+  sku            String
+  unitName       String   @map("unit_name")
+  conversionRate Int      @default(1) @map("conversion_rate")
+  quantity       Int
+  baseQuantity   Int      @map("base_quantity")
+  unitPrice      Decimal  @map("unit_price") @db.Decimal(15, 2)
+  unitCost       Decimal  @default(0) @map("unit_cost") @db.Decimal(15, 2)
+  discountAmount Decimal  @default(0) @map("discount_amount") @db.Decimal(15, 2)
+  lineTotal      Decimal  @map("line_total") @db.Decimal(15, 2)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  orders           Order             @relation(fields: [orderId, storeId], references: [id, storeId])
+  productVariants  ProductVariant    @relation(fields: [variantId, storeId], references: [id, storeId])
+  salesReturnItems SalesReturnItem[]
+
+  @@unique([id, storeId])
+  @@index([orderId], map: "idx_order_items_order")
+  @@index([storeId, variantId], map: "idx_order_items_store_variant")
+  @@map("order_items")
+}
+
+model OrderStatusLog {
+  id        BigInt     @id @default(autoincrement())
+  storeId   BigInt     @map("store_id")
+  orderId   BigInt     @map("order_id")
+  status    OrderStatu
+  note      String?
+  createdBy BigInt?    @map("created_by")
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  orders       Order        @relation(fields: [orderId, storeId], references: [id, storeId])
+  storeMembers StoreMember? @relation(fields: [createdBy, storeId], references: [userId, storeId])
+
+  @@index([orderId, createdAt], map: "idx_order_status_logs_order_time")
+  @@map("order_status_logs")
+}
+
+model Payment {
+  id              BigInt   @id @default(autoincrement())
+  storeId         BigInt   @map("store_id")
+  orderId         BigInt   @map("order_id")
+  paymentMethodId BigInt   @map("payment_method_id")
+  amount          Decimal  @db.Decimal(15, 2)
+  note            String?
+  paidAt          DateTime @default(now()) @map("paid_at") @db.Timestamptz(6)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  orders         Order         @relation(fields: [orderId, storeId], references: [id, storeId])
+  paymentMethods PaymentMethod @relation(fields: [paymentMethodId, storeId], references: [id, storeId])
+
+  @@index([orderId], map: "idx_payments_order")
+  @@index([storeId, paidAt], map: "idx_payments_store_paid")
+  @@map("payments")
+}
+
+model SalesInvoice {
+  id            BigInt       @id @default(autoincrement())
+  storeId       BigInt       @map("store_id")
+  orderId       BigInt       @map("order_id")
+  code          String
+  status        InvoiceStatu @default(issued)
+  totalAmount   Decimal      @map("total_amount") @db.Decimal(15, 2)
+  sellerName    String       @map("seller_name")
+  sellerAddress String?      @map("seller_address")
+  sellerPhone   String?      @map("seller_phone")
+  sellerTaxCode String?      @map("seller_tax_code")
+  issuedAt      DateTime     @default(now()) @map("issued_at") @db.Timestamptz(6)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  orders Order @relation(fields: [orderId, storeId], references: [id, storeId])
+
+  @@unique([storeId, code])
+  @@unique([storeId, orderId])
+  @@map("sales_invoices")
+}
+
+model SalesReturn {
+  id           BigInt        @id @default(autoincrement())
+  storeId      BigInt        @map("store_id")
+  orderId      BigInt        @map("order_id")
+  code         String
+  status       DocumentStatu @default(draft)
+  reason       String?
+  refundAmount Decimal       @default(0) @map("refund_amount") @db.Decimal(15, 2)
+  createdBy    BigInt        @map("created_by")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime      @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  orders           Order             @relation(fields: [orderId, storeId], references: [id, storeId])
+  storeMembers     StoreMember       @relation(fields: [createdBy, storeId], references: [userId, storeId])
+  salesReturnItems SalesReturnItem[]
+
+  @@unique([id, storeId])
+  @@unique([storeId, code])
+  @@index([orderId], map: "idx_sales_returns_order")
+  @@map("sales_returns")
+}
+
+model SalesReturnItem {
+  id            BigInt  @id @default(autoincrement())
+  storeId       BigInt  @map("store_id")
+  salesReturnId BigInt  @map("sales_return_id")
+  orderItemId   BigInt  @map("order_item_id")
+  quantity      Int
+  unitPrice     Decimal @map("unit_price") @db.Decimal(15, 2)
+  restock       Boolean @default(true)
+
+  salesReturns SalesReturn @relation(fields: [salesReturnId, storeId], references: [id, storeId])
+  orderItems   OrderItem   @relation(fields: [orderItemId, storeId], references: [id, storeId])
+
+  @@unique([salesReturnId, orderItemId])
+  @@map("sales_return_items")
+}
+
+model ShippingCarrier {
+  id                  BigInt   @id @default(autoincrement())
+  storeId             BigInt   @map("store_id")
+  name                String
+  phone               String?
+  trackingUrlTemplate String?  @map("tracking_url_template")
+  isActive            Boolean  @default(true) @map("is_active")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  shipments Shipment[]
+
+  @@unique([id, storeId])
+  @@map("shipping_carriers")
+}
+
+model Shipment {
+  id           BigInt        @id @default(autoincrement())
+  storeId      BigInt        @map("store_id")
+  orderId      BigInt        @map("order_id")
+  carrierId    BigInt        @map("carrier_id")
+  trackingCode String?       @map("tracking_code")
+  status       ShipmentStatu @default(pending)
+  shippingFee  Decimal       @default(0) @map("shipping_fee") @db.Decimal(15, 2)
+  codAmount    Decimal       @default(0) @map("cod_amount") @db.Decimal(15, 2)
+  note         String?
+  shippedAt    DateTime?     @map("shipped_at") @db.Timestamptz(6)
+  deliveredAt  DateTime?     @map("delivered_at") @db.Timestamptz(6)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime      @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  orders           Order           @relation(fields: [orderId, storeId], references: [id, storeId])
+  shippingCarriers ShippingCarrier @relation(fields: [carrierId, storeId], references: [id, storeId])
+  shipmentEvents   ShipmentEvent[]
+
+  @@unique([id, storeId])
+  @@unique([storeId, carrierId, trackingCode])
+  @@index([orderId], map: "idx_shipments_order")
+  @@index([storeId, status], map: "idx_shipments_store_status")
+  @@map("shipments")
+}
+
+model ShipmentEvent {
+  id         BigInt        @id @default(autoincrement())
+  storeId    BigInt        @map("store_id")
+  shipmentId BigInt        @map("shipment_id")
+  status     ShipmentStatu
+  note       String?
+  occurredAt DateTime      @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  shipments Shipment @relation(fields: [shipmentId, storeId], references: [id, storeId])
+
+  @@index([shipmentId, occurredAt], map: "idx_shipment_events_shipment")
+  @@map("shipment_events")
+}
+
+model Supplier {
+  id        BigInt   @id @default(autoincrement())
+  storeId   BigInt   @map("store_id")
+  name      String
+  phone     String?
+  email     String?
+  address   String?
+  taxCode   String?  @map("tax_code")
+  note      String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  purchaseOrders  PurchaseOrder[]
+  purchaseReturns PurchaseReturn[]
+
+  @@unique([id, storeId])
+  @@index([storeId, name], map: "idx_suppliers_store_name")
+  @@map("suppliers")
+}
+
+model PurchaseOrder {
+  id          BigInt             @id @default(autoincrement())
+  storeId     BigInt             @map("store_id")
+  supplierId  BigInt             @map("supplier_id")
+  code        String
+  status      PurchaseOrderStatu @default(draft)
+  totalAmount Decimal            @default(0) @map("total_amount") @db.Decimal(15, 2)
+  note        String?
+  createdBy   BigInt             @map("created_by")
+  orderedAt   DateTime?          @map("ordered_at") @db.Timestamptz(6)
+  receivedAt  DateTime?          @map("received_at") @db.Timestamptz(6)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime           @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  suppliers          Supplier            @relation(fields: [supplierId, storeId], references: [id, storeId])
+  storeMembers       StoreMember         @relation(fields: [createdBy, storeId], references: [userId, storeId])
+  purchaseOrderItems PurchaseOrderItem[]
+  purchaseInvoices   PurchaseInvoice[]
+
+  @@unique([id, storeId])
+  @@unique([storeId, code])
+  @@index([storeId, supplierId], map: "idx_purchase_orders_supplier")
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id               BigInt  @id @default(autoincrement())
+  storeId          BigInt  @map("store_id")
+  purchaseOrderId  BigInt  @map("purchase_order_id")
+  variantId        BigInt  @map("variant_id")
+  unitName         String  @map("unit_name")
+  conversionRate   Int     @default(1) @map("conversion_rate")
+  quantity         Int
+  receivedQuantity Int     @default(0) @map("received_quantity")
+  unitCost         Decimal @map("unit_cost") @db.Decimal(15, 2)
+  lineTotal        Decimal @map("line_total") @db.Decimal(15, 2)
+
+  purchaseOrders  PurchaseOrder  @relation(fields: [purchaseOrderId, storeId], references: [id, storeId])
+  productVariants ProductVariant @relation(fields: [variantId, storeId], references: [id, storeId])
+
+  @@unique([purchaseOrderId, variantId])
+  @@map("purchase_order_items")
+}
+
+model PurchaseInvoice {
+  id                BigInt       @id @default(autoincrement())
+  storeId           BigInt       @map("store_id")
+  purchaseOrderId   BigInt       @map("purchase_order_id")
+  code              String
+  supplierInvoiceNo String?      @map("supplier_invoice_no")
+  status            PaymentStatu @default(unpaid)
+  totalAmount       Decimal      @map("total_amount") @db.Decimal(15, 2)
+  paidAmount        Decimal      @default(0) @map("paid_amount") @db.Decimal(15, 2)
+  issuedAt          DateTime     @default(now()) @map("issued_at") @db.Timestamptz(6)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  purchaseOrders PurchaseOrder @relation(fields: [purchaseOrderId, storeId], references: [id, storeId])
+
+  @@unique([storeId, code])
+  @@index([purchaseOrderId], map: "idx_purchase_invoices_po")
+  @@map("purchase_invoices")
+}
+
+model PurchaseReturn {
+  id          BigInt        @id @default(autoincrement())
+  storeId     BigInt        @map("store_id")
+  supplierId  BigInt        @map("supplier_id")
+  code        String
+  status      DocumentStatu @default(draft)
+  reason      String?
+  totalAmount Decimal       @default(0) @map("total_amount") @db.Decimal(15, 2)
+  createdBy   BigInt        @map("created_by")
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime      @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  suppliers           Supplier             @relation(fields: [supplierId, storeId], references: [id, storeId])
+  storeMembers        StoreMember          @relation(fields: [createdBy, storeId], references: [userId, storeId])
+  purchaseReturnItems PurchaseReturnItem[]
+
+  @@unique([id, storeId])
+  @@unique([storeId, code])
+  @@index([storeId, supplierId], map: "idx_purchase_returns_supplier")
+  @@map("purchase_returns")
+}
+
+model PurchaseReturnItem {
+  id               BigInt  @id @default(autoincrement())
+  storeId          BigInt  @map("store_id")
+  purchaseReturnId BigInt  @map("purchase_return_id")
+  variantId        BigInt  @map("variant_id")
+  unitName         String  @map("unit_name")
+  conversionRate   Int     @default(1) @map("conversion_rate")
+  quantity         Int
+  unitCost         Decimal @map("unit_cost") @db.Decimal(15, 2)
+
+  purchaseReturns PurchaseReturn @relation(fields: [purchaseReturnId, storeId], references: [id, storeId])
+  productVariants ProductVariant @relation(fields: [variantId, storeId], references: [id, storeId])
+
+  @@unique([purchaseReturnId, variantId])
+  @@map("purchase_return_items")
+}
+
+model CashCategory {
+  id        BigInt   @id @default(autoincrement())
+  storeId   BigInt   @map("store_id")
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  cashTransactions CashTransaction[]
+
+  @@unique([id, storeId])
+  @@map("cash_categories")
+}
+
+model CashTransaction {
+  id              BigInt              @id @default(autoincrement())
+  storeId         BigInt              @map("store_id")
+  paymentMethodId BigInt              @map("payment_method_id")
+  type            CashTransactionType
+  amount          Decimal             @db.Decimal(15, 2)
+  referenceType   CashReferenceType?  @map("reference_type")
+  referenceId     BigInt?             @map("reference_id")
+  categoryId      BigInt?             @map("category_id")
+  note            String?
+  createdBy       BigInt?             @map("created_by")
+  occurredAt      DateTime            @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  paymentMethods PaymentMethod @relation(fields: [paymentMethodId, storeId], references: [id, storeId])
+  cashCategories CashCategory? @relation(fields: [categoryId, storeId], references: [id, storeId])
+  storeMembers   StoreMember?  @relation(fields: [createdBy, storeId], references: [userId, storeId])
+
+  @@index([storeId, occurredAt], map: "idx_cash_transactions_time")
+  @@index([referenceType, referenceId], map: "idx_cash_transactions_reference")
+  @@index([storeId, categoryId], map: "idx_cash_transactions_category")
+  @@map("cash_transactions")
+}
+
+model AdminAuditLog {
+  id         BigInt   @id @default(autoincrement())
+  adminId    BigInt   @map("admin_id")
+  action     String
+  targetType String   @map("target_type")
+  targetId   BigInt   @map("target_id")
+  note       String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([adminId, createdAt], map: "idx_admin_audit_admin_time")
+  @@index([targetType, targetId], map: "idx_admin_audit_target")
+  @@map("admin_audit_logs")
+}
+
+model SupportTicket {
+  id          BigInt      @id @default(autoincrement())
+  reporterId  BigInt      @map("reporter_id")
+  storeId     BigInt?     @map("store_id")
+  assignedTo  BigInt?     @map("assigned_to")
+  subject     String
+  description String?
+  status      TicketStatu @default(open)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime    @default(now()) @map("updated_at") @db.Timestamptz(6)
+  resolvedAt  DateTime?   @map("resolved_at") @db.Timestamptz(6)
+
+  @@index([status, createdAt], map: "idx_support_tickets_status")
+  @@index([reporterId], map: "idx_support_tickets_reporter")
+  @@map("support_tickets")
+}
+
+model Promotion {
+  id                BigInt                @id @default(autoincrement())
+  storeId           BigInt                @map("store_id")
+  name              String
+  description       String?
+  scope             PromotionScope
+  discountType      PromotionDiscountType @map("discount_type")
+  discountValue     Decimal               @map("discount_value") @db.Decimal(15, 2)
+  maxDiscountAmount Decimal?              @map("max_discount_amount") @db.Decimal(15, 2)
+  minOrderAmount    Decimal               @default(0) @map("min_order_amount") @db.Decimal(15, 2)
+  startsAt          DateTime              @map("starts_at") @db.Timestamptz(6)
+  endsAt            DateTime              @map("ends_at") @db.Timestamptz(6)
+  status            PromotionStatu        @default(draft)
+  isPublic          Boolean               @default(false) @map("is_public")
+  createdBy         BigInt                @map("created_by")
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime              @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  storeMembers         StoreMember           @relation(fields: [createdBy, storeId], references: [userId, storeId])
+  promotionProducts    PromotionProduct[]
+  promotionCodes       PromotionCode[]
+  promotionRedemptions PromotionRedemption[]
+
+  @@unique([id, storeId])
+  @@index([storeId, status, startsAt, endsAt], map: "idx_promotions_active_period")
+  @@index([storeId, isPublic], map: "idx_promotions_public")
+  @@map("promotions")
+}
+
+model PromotionProduct {
+  promotionId BigInt   @map("promotion_id")
+  productId   BigInt   @map("product_id")
+  storeId     BigInt   @map("store_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  promotions Promotion @relation(fields: [promotionId, storeId], references: [id, storeId])
+  products   Product   @relation(fields: [productId, storeId], references: [id, storeId])
+
+  @@id([promotionId, productId])
+  @@index([productId], map: "idx_promotion_products_product")
+  @@map("promotion_products")
+}
+
+model PromotionCode {
+  id                    BigInt   @id @default(autoincrement())
+  storeId               BigInt   @map("store_id")
+  promotionId           BigInt   @map("promotion_id")
+  code                  String
+  usageLimit            Int?     @map("usage_limit")
+  usageLimitPerCustomer Int?     @map("usage_limit_per_customer")
+  usedCount             Int      @default(0) @map("used_count")
+  isActive              Boolean  @default(true) @map("is_active")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  promotions           Promotion             @relation(fields: [promotionId, storeId], references: [id, storeId])
+  promotionRedemptions PromotionRedemption[]
+
+  @@unique([id, storeId])
+  @@unique([storeId, code])
+  @@index([promotionId], map: "idx_promotion_codes_promotion")
+  @@map("promotion_codes")
+}
+
+model PromotionRedemption {
+  id              BigInt    @id @default(autoincrement())
+  storeId         BigInt    @map("store_id")
+  promotionId     BigInt    @map("promotion_id")
+  promotionCodeId BigInt?   @map("promotion_code_id")
+  orderId         BigInt    @map("order_id")
+  customerId      BigInt    @map("customer_id")
+  discountAmount  Decimal   @map("discount_amount") @db.Decimal(15, 2)
+  redeemedAt      DateTime  @default(now()) @map("redeemed_at") @db.Timestamptz(6)
+  cancelledAt     DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  promotions     Promotion      @relation(fields: [promotionId, storeId], references: [id, storeId])
+  promotionCodes PromotionCode? @relation(fields: [promotionCodeId, storeId], references: [id, storeId])
+  orders         Order          @relation(fields: [orderId, storeId], references: [id, storeId])
+  customers      Customer       @relation(fields: [customerId, storeId], references: [id, storeId])
+
+  @@unique([orderId, promotionId])
+  @@index([promotionId], map: "idx_promotion_redemptions_promo")
+  @@index([promotionCodeId, customerId], map: "idx_promotion_redemptions_code")
+  @@index([storeId, customerId], map: "idx_promotion_redemptions_cust")
+  @@map("promotion_redemptions")
+}
