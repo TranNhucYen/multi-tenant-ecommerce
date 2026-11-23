@@ -7,10 +7,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { JwtModule } from '@nestjs/jwt';
 
 @Module({
-  imports:[
-    JwtModule.register({})
-  ],
+  imports: [JwtModule.register({})],
   controllers: [AuthController],
-  providers: [AuthService, PrismaService, JwtAuthGuard, SuperAdminGuard]
+  providers: [AuthService, PrismaService, JwtAuthGuard, SuperAdminGuard],
+  exports: [JwtModule, JwtAuthGuard],
 })
 export class AuthModule {}

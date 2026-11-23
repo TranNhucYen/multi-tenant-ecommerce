@@ -6,11 +6,13 @@ import { LinksModule } from './links/links.module';
 import { AppService } from './app.service';
 import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
+import { StoresModule } from './stores/stores.module';
 
 @Module({
   imports: [
     LinksModule,
     AuthModule,
+    StoresModule,
     ConfigModule.forRoot({ isGlobal: true })
   ],
   controllers: [AppController],
