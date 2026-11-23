@@ -1,10 +1,17 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService, type JwtSignOptions } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 
+import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { CreateAdminDto } from './dto/create-admin.dto';
 import { LoginAuthDto } from './dto/login-auth.dto';
+import { RegisterSellerDto } from './dto/register-seller.dto';
 import { jwtPayload } from './types/jwt-payload.type';
 
 @Injectable()
@@ -52,12 +59,27 @@ export class AuthService {
     }
 
     const tokens = await this.generateTokens(user.id);
-    const { password: _password, ...safeUser } = user;
 
     return {
       ...tokens,
-      user: { ...safeUser, id: safeUser.id.toString() },
+      user: this.toSafeUser(user),
     };
+  }
+
+  async registerSeller(data: RegisterSellerDto) {
+    const user = await this.createUser(data, 'seller');
+    const tokens = await this.generateTokens(user.id);
+
+    return {
+      ...tokens,
+      user: this.toSafeUser(user),
+    };
+  }
+
+  async createAdmin(data: CreateAdminDto) {
+    const user = await this.createUser(data, 'admin', data.adminRole);
+
+    return this.toSafeUser(user);
   }
 
   async refreshTokens(refreshToken: string) {
@@ -85,5 +107,48 @@ export class AuthService {
     }
 
     return this.generateTokens(user.id);
+  }
+
+  private async createUser(
+    data: RegisterSellerDto | CreateAdminDto,
+    type: 'seller' | 'admin',
+    adminRole?: 'manager' | 'operator',
+  ) {
+    try {
+      return await this.prisma.user.create({
+        data: {
+          email: this.normalizeEmail(data.email),
+          password: await argon2.hash(data.password),
+          fullName: data.fullName.trim(),
+          phone: data.phone ?? null,
+          type,
+          adminRole: adminRole ?? null,
+          status: 'active',
+        },
+      });
+    } catch (error) {
+      if (this.isUniqueConstraintError(error)) {
+        throw new ConflictException('Email is already registered');
+      }
+
+      throw error;
+    }
+  }
+
+  private normalizeEmail(email: string) {
+    return email.trim().toLowerCase();
+  }
+
+  private isUniqueConstraintError(error: unknown): boolean {
+    return (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    );
+  }
+
+  private toSafeUser<T extends { id: bigint; password: string }>(user: T) {
+    const { password: _password, ...safeUser } = user;
+
+    return { ...safeUser, id: user.id.toString() };
   }
 }
