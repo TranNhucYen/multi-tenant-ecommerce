@@ -1,0 +1,89 @@
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService, type JwtSignOptions } from '@nestjs/jwt';
+import * as argon2 from 'argon2';
+
+import { PrismaService } from '../prisma/prisma.service';
+import { LoginAuthDto } from './dto/login-auth.dto';
+import { jwtPayload } from './types/jwt-payload.type';
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
+  ) { }
+
+  async generateTokens(userId: bigint) {
+    const sub = userId.toString();
+
+    const [accessToken, refreshToken] = await Promise.all([
+      this.jwtService.signAsync(
+        { sub, type: 'access' satisfies jwtPayload['type'] },
+        {
+          secret: this.configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
+          expiresIn: (this.configService.get<string>('JWT_ACCESS_EXPIRES_IN') ?? '15m') as JwtSignOptions['expiresIn'],
+        },
+      ),
+      this.jwtService.signAsync(
+        { sub, type: 'refresh' satisfies jwtPayload['type'] },
+        {
+          secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
+          expiresIn: (this.configService.get<string>('JWT_REFRESH_EXPIRES_IN') ?? '7d') as JwtSignOptions['expiresIn'],
+        },
+      ),
+    ]);
+
+    return { accessToken, refreshToken };
+  }
+
+  async login(data: LoginAuthDto) {
+    const user = await this.prisma.user.findUnique({
+      where: { email: data.email }
+    });
+
+    if (!user || !(await argon2.verify(user.password, data.password))) {
+      throw new UnauthorizedException('Email or password is incorrect');
+    }
+
+    if (user.status !== 'active') {
+      throw new UnauthorizedException('Account is not active');
+    }
+
+    const tokens = await this.generateTokens(user.id);
+    const { password: _password, ...safeUser } = user;
+
+    return {
+      ...tokens,
+      user: { ...safeUser, id: safeUser.id.toString() },
+    };
+  }
+
+  async refreshTokens(refreshToken: string) {
+    let payload: jwtPayload;
+
+    try {
+      payload = await this.jwtService.verifyAsync<jwtPayload>(refreshToken, {
+        secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
+      });
+    } catch {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    if (payload.type !== 'refresh' || !/^\d+$/.test(payload.sub)) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: BigInt(payload.sub) },
+      select: { id: true, status: true },
+    });
+
+    if (!user || user.status !== 'active') {
+      throw new UnauthorizedException('Account is not active');
+    }
+
+    return this.generateTokens(user.id);
+  }
+}
