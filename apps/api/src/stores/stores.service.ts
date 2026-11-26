@@ -1,11 +1,13 @@
 import {
   ConflictException,
   ForbiddenException,
+  InternalServerErrorException,
   Injectable,
 } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
+import { PERMISSIONS } from '../authorization/permission-catalog';
 import { CreateStoreDto } from './dto/create-store.dto';
 
 @Injectable()
@@ -44,15 +46,21 @@ export class StoresService {
           },
         });
 
+        const permissionCodes = Object.keys(PERMISSIONS);
         const permissions = await transaction.permission.findMany({
+          where: { code: { in: permissionCodes } },
           select: { id: true },
         });
 
-        if (permissions.length > 0) {
-          await transaction.rolePermission.createMany({
-            data: permissions.map(({ id }) => ({ roleId: role.id, permissionId: id })),
-          });
+        if (permissions.length !== permissionCodes.length) {
+          throw new InternalServerErrorException(
+            'Permission catalog is not seeded. Run the database seed first.',
+          );
         }
+
+        await transaction.rolePermission.createMany({
+          data: permissions.map(({ id }) => ({ roleId: role.id, permissionId: id })),
+        });
 
         await transaction.storeMember.create({
           data: { userId: user.id, storeId: store.id, roleId: role.id },
