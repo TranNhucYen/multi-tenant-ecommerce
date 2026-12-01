@@ -10,6 +10,7 @@ import { AuthModule } from './auth/auth.module';
 import { StoresModule } from './stores/stores.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { InventoryModule } from './inventory/inventory.module';
+import { SuppliersModule } from './suppliers/suppliers.module';
 import { PrismaExceptionFilter } from './prisma/prisma-exception.filter';
 
 @Module({
@@ -19,6 +20,7 @@ import { PrismaExceptionFilter } from './prisma/prisma-exception.filter';
     StoresModule,
     CatalogModule,
     InventoryModule,
+    SuppliersModule,
     ConfigModule.forRoot({ isGlobal: true })
   ],
   controllers: [AppController],
