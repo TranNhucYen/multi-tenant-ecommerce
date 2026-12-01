@@ -7,7 +7,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService, type JwtSignOptions } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 
-import { Prisma } from '../generated/prisma/client';
+import { isPrismaError, PrismaErrorCode } from '../prisma/prisma-error';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import { LoginAuthDto } from './dto/login-auth.dto';
@@ -127,7 +127,7 @@ export class AuthService {
         },
       });
     } catch (error) {
-      if (this.isUniqueConstraintError(error)) {
+      if (isPrismaError(error, PrismaErrorCode.UniqueConstraint)) {
         throw new ConflictException('Email is already registered');
       }
 
@@ -137,13 +137,6 @@ export class AuthService {
 
   private normalizeEmail(email: string) {
     return email.trim().toLowerCase();
-  }
-
-  private isUniqueConstraintError(error: unknown): boolean {
-    return (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === 'P2002'
-    );
   }
 
   private toSafeUser<T extends { id: bigint; password: string }>(user: T) {
