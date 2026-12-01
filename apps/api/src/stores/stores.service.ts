@@ -10,6 +10,7 @@ import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { PERMISSIONS } from '../authorization/permission-catalog';
 import { DEFAULT_ROLE_PRESETS } from '../authorization/role-presets';
 import { CreateStoreDto } from './dto/create-store.dto';
+import { UpdateStoreSettingsDto } from './dto/update-store-settings.dto';
 
 @Injectable()
 export class StoresService {
@@ -37,6 +38,24 @@ export class StoresService {
 
         const settings = await transaction.storeSetting.create({
           data: { storeId: store.id },
+        });
+        await transaction.category.create({
+          data: {
+            storeId: store.id,
+            name: 'Chưa phân loại',
+            isDefault: true,
+          },
+        });
+        const defaultCustomerGroup = await transaction.customerGroup.create({
+          data: { storeId: store.id, name: 'Khách lẻ', isDefault: true },
+        });
+        await transaction.customer.create({
+          data: {
+            storeId: store.id,
+            customerGroupId: defaultCustomerGroup.id,
+            fullName: 'Khách lẻ',
+            isDefault: true,
+          },
         });
 
         const permissionCodes = Object.keys(PERMISSIONS);
@@ -85,7 +104,7 @@ export class StoresService {
           ...store,
           id: store.id.toString(),
           ownerId: store.ownerId.toString(),
-          settings,
+          settings: { ...settings, storeId: settings.storeId.toString() },
           role: {
             id: ownerRole.id.toString(),
             code: ownerRole.code,
@@ -138,5 +157,40 @@ export class StoresService {
           : null,
       };
     });
+  }
+
+  async getSettings(storeId: bigint) {
+    const settings = await this.prisma.storeSetting.findUnique({
+      where: { storeId },
+    });
+    if (!settings) {
+      throw new InternalServerErrorException(
+        'Store settings are missing for this store.',
+      );
+    }
+    return { ...settings, storeId: settings.storeId.toString() };
+  }
+
+  async updateSettings(
+    storeId: bigint,
+    data: UpdateStoreSettingsDto,
+  ) {
+    try {
+      const settings = await this.prisma.storeSetting.update({
+        where: { storeId },
+        data,
+      });
+      return { ...settings, storeId: settings.storeId.toString() };
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      ) {
+        throw new InternalServerErrorException(
+          'Store settings are missing for this store.',
+        );
+      }
+      throw error;
+    }
   }
 }
