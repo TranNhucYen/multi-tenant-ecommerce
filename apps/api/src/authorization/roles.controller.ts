@@ -1,28 +1,31 @@
 import {
+  BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
+  Patch,
   Post,
   Put,
   Req,
   UseGuards,
-  BadRequestException,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
-import { CreateRoleDto } from './dto/create-role.dto';
-import { ReplaceRolePermissionsDto } from './dto/replace-role-permissions.dto';
 import { AuthorizationService } from './authorization.service';
 import { RequirePermissions } from './decorators/require-permissions.decorator';
+import { CreateRoleDto } from './dto/create-role.dto';
+import { ReplaceRolePermissionsDto } from './dto/replace-role-permissions.dto';
+import { UpdateRoleDto } from './dto/update-role.dto';
 import { PermissionsGuard } from './guards/permission.guard';
 
 type AuthenticatedRequest = Request & { authUser: AuthenticatedUser };
 
 function parseId(value: string, name: string): bigint {
-  if (!/^\d+$/.test(value)) {
+  if (!/^[1-9]\d*$/.test(value)) {
     throw new BadRequestException(`${name} must be a positive integer`);
   }
   return BigInt(value);
@@ -61,6 +64,22 @@ export class RolesController {
     );
   }
 
+  @Patch('roles/:roleId')
+  @RequirePermissions('role:manage')
+  updateRoleName(
+    @Req() request: AuthenticatedRequest,
+    @Param('storeId') storeId: string,
+    @Param('roleId') roleId: string,
+    @Body() data: UpdateRoleDto,
+  ) {
+    return this.authorizationService.updateRoleName(
+      request.authUser.id,
+      parseId(storeId, 'storeId'),
+      parseId(roleId, 'roleId'),
+      data.name,
+    );
+  }
+
   @Put('roles/:roleId/permissions')
   @RequirePermissions('role:manage')
   replaceRolePermissions(
@@ -74,6 +93,20 @@ export class RolesController {
       parseId(storeId, 'storeId'),
       parseId(roleId, 'roleId'),
       data.permissions,
+    );
+  }
+
+  @Delete('roles/:roleId')
+  @RequirePermissions('role:manage')
+  deleteRole(
+    @Req() request: AuthenticatedRequest,
+    @Param('storeId') storeId: string,
+    @Param('roleId') roleId: string,
+  ) {
+    return this.authorizationService.deleteRole(
+      request.authUser.id,
+      parseId(storeId, 'storeId'),
+      parseId(roleId, 'roleId'),
     );
   }
 }
