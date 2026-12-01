@@ -1,11 +1,10 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
-
-const idSchema = z.string().regex(/^[1-9]\d*$/, 'ID must be a positive integer');
+import { positiveBigIntIdSchema } from '../pipes/positive-bigint-id.pipe';
 
 export const addStoreMemberSchema = z.object({
-  userId: idSchema,
-  roleId: idSchema,
+  userId: positiveBigIntIdSchema,
+  roleId: positiveBigIntIdSchema,
 });
 
 export class AddStoreMemberDto extends createZodDto(addStoreMemberSchema) {}
