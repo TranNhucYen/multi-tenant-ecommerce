@@ -4,7 +4,7 @@ import {
   InternalServerErrorException,
   Injectable,
 } from '@nestjs/common';
-import { Prisma } from '../generated/prisma/client';
+import { isPrismaError, PrismaErrorCode } from '../prisma/prisma-error';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { PERMISSIONS } from '../authorization/permission-catalog';
@@ -118,7 +118,7 @@ export class StoresService {
         };
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      if (isPrismaError(error, PrismaErrorCode.UniqueConstraint)) {
         throw new ConflictException('Store slug is already in use');
       }
 
@@ -182,10 +182,7 @@ export class StoresService {
       });
       return { ...settings, storeId: settings.storeId.toString() };
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2025'
-      ) {
+      if (isPrismaError(error, PrismaErrorCode.RecordNotFound)) {
         throw new InternalServerErrorException(
           'Store settings are missing for this store.',
         );

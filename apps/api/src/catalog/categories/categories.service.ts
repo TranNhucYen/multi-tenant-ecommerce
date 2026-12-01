@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '../../generated/prisma/client';
+import { isPrismaError, PrismaErrorCode } from '../../prisma/prisma-error';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { CategoryResponse } from '../types/catalog-response.type';
 
@@ -42,7 +42,7 @@ export class CategoriesService {
         storeId: category.storeId.toString(),
       };
     } catch (error) {
-      if (this.isUniqueConstraintError(error)) {
+      if (isPrismaError(error, PrismaErrorCode.UniqueConstraint)) {
         throw new ConflictException('A category with this name already exists');
       }
       throw error;
@@ -71,7 +71,7 @@ export class CategoriesService {
         storeId: updated.storeId.toString(),
       };
     } catch (error) {
-      if (this.isUniqueConstraintError(error)) {
+      if (isPrismaError(error, PrismaErrorCode.UniqueConstraint)) {
         throw new ConflictException('A category with this name already exists');
       }
       throw error;
@@ -102,17 +102,10 @@ export class CategoriesService {
       await this.prisma.category.delete({ where: { id: category.id } });
       return { id: category.id.toString(), deleted: true };
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+      if (isPrismaError(error, PrismaErrorCode.ForeignKeyConstraint)) {
         throw new ConflictException('This category is still in use');
       }
       throw error;
     }
-  }
-
-  private isUniqueConstraintError(error: unknown): boolean {
-    return (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === 'P2002'
-    );
   }
 }

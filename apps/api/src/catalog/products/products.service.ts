@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
+import { isPrismaError, PrismaErrorCode } from '../../prisma/prisma-error';
 import { PrismaService } from '../../prisma/prisma.service';
 import { parsePositiveBigIntId } from '../../authorization/pipes/positive-bigint-id.pipe';
 import type {
@@ -163,13 +164,11 @@ export class ProductsService {
         };
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError) {
-        if (error.code === 'P2002') {
-          throw new ConflictException('SKU, barcode, category, or unit already exists in this store');
-        }
-        if (error.code === 'P2003') {
-          throw new NotFoundException('A referenced record was not found in this store');
-        }
+      if (isPrismaError(error, PrismaErrorCode.UniqueConstraint)) {
+        throw new ConflictException('SKU, barcode, category, or unit already exists in this store');
+      }
+      if (isPrismaError(error, PrismaErrorCode.ForeignKeyConstraint)) {
+        throw new NotFoundException('A referenced record was not found in this store');
       }
       throw error;
     }

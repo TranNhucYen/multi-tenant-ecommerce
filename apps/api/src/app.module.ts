@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_FILTER } from '@nestjs/core';
 
 import { LinksModule } from './links/links.module';
 
@@ -8,6 +9,7 @@ import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
 import { StoresModule } from './stores/stores.module';
 import { CatalogModule } from './catalog/catalog.module';
+import { PrismaExceptionFilter } from './prisma/prisma-exception.filter';
 
 @Module({
   imports: [
@@ -18,6 +20,9 @@ import { CatalogModule } from './catalog/catalog.module';
     ConfigModule.forRoot({ isGlobal: true })
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    { provide: APP_FILTER, useClass: PrismaExceptionFilter },
+  ],
 })
 export class AppModule { }
