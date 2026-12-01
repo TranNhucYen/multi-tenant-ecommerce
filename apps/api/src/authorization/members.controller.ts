@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Get,
@@ -19,15 +18,12 @@ import { AddStoreMemberDto } from './dto/add-store-member.dto';
 import { ChangeMemberRoleDto } from './dto/change-member-role.dto';
 import { ChangeMemberStatusDto } from './dto/change-member-status.dto';
 import { PermissionsGuard } from './guards/permission.guard';
+import {
+  parsePositiveBigIntId,
+  ParsePositiveBigIntIdPipe,
+} from './pipes/positive-bigint-id.pipe';
 
 type AuthenticatedRequest = Request & { authUser: AuthenticatedUser };
-
-function parseId(value: string, name: string): bigint {
-  if (!/^[1-9]\d*$/.test(value)) {
-    throw new BadRequestException(`${name} must be a positive integer`);
-  }
-  return BigInt(value);
-}
 
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -37,22 +33,24 @@ export class StoreMembersController {
 
   @Get()
   @RequirePermissions('staff:manage')
-  list(@Param('storeId') storeId: string) {
-    return this.authorizationService.listMembers(parseId(storeId, 'storeId'));
+  list(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+  ) {
+    return this.authorizationService.listMembers(storeId);
   }
 
   @Post()
   @RequirePermissions('staff:manage')
   add(
     @Req() request: AuthenticatedRequest,
-    @Param('storeId') storeId: string,
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
     @Body() data: AddStoreMemberDto,
   ) {
     return this.authorizationService.addMember(
       request.authUser.id,
-      parseId(storeId, 'storeId'),
-      parseId(data.userId, 'userId'),
-      parseId(data.roleId, 'roleId'),
+      storeId,
+      parsePositiveBigIntId(data.userId, 'userId'),
+      parsePositiveBigIntId(data.roleId, 'roleId'),
     );
   }
 
@@ -60,15 +58,15 @@ export class StoreMembersController {
   @RequirePermissions('staff:manage')
   changeRole(
     @Req() request: AuthenticatedRequest,
-    @Param('storeId') storeId: string,
-    @Param('userId') userId: string,
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Param('userId', new ParsePositiveBigIntIdPipe('userId')) userId: bigint,
     @Body() data: ChangeMemberRoleDto,
   ) {
     return this.authorizationService.changeMemberRole(
       request.authUser.id,
-      parseId(storeId, 'storeId'),
-      parseId(userId, 'userId'),
-      parseId(data.roleId, 'roleId'),
+      storeId,
+      userId,
+      parsePositiveBigIntId(data.roleId, 'roleId'),
     );
   }
 
@@ -76,14 +74,14 @@ export class StoreMembersController {
   @RequirePermissions('staff:manage')
   changeStatus(
     @Req() request: AuthenticatedRequest,
-    @Param('storeId') storeId: string,
-    @Param('userId') userId: string,
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Param('userId', new ParsePositiveBigIntIdPipe('userId')) userId: bigint,
     @Body() data: ChangeMemberStatusDto,
   ) {
     return this.authorizationService.changeMemberStatus(
       request.authUser.id,
-      parseId(storeId, 'storeId'),
-      parseId(userId, 'userId'),
+      storeId,
+      userId,
       data.status,
     );
   }

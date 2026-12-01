@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   CanActivate,
   ExecutionContext,
   ForbiddenException,
@@ -15,6 +14,7 @@ import {
   SKIP_STORE_PERMISSION_KEY,
 } from '../decorators/require-permissions.decorator';
 import type { PermissionCode } from '../permission-catalog';
+import { parsePositiveBigIntId } from '../pipes/positive-bigint-id.pipe';
 
 type AuthenticatedRequest = Request & {
   authUser?: AuthenticatedUser;
@@ -54,14 +54,11 @@ export class PermissionsGuard implements CanActivate {
       throw new ForbiddenException('Store permissions are only available to sellers');
     }
 
-    const storeIdValue = request.params['storeId'];
-    if (typeof storeIdValue !== 'string' || !/^[1-9]\d*$/.test(storeIdValue)) {
-      throw new BadRequestException('A valid storeId route parameter is required');
-    }
+    const storeId = parsePositiveBigIntId(request.params['storeId'], 'storeId');
 
     const allowed = await this.authorizationService.hasPermissions(
       request.authUser.id,
-      BigInt(storeIdValue),
+      storeId,
       requiredPermissions,
     );
     if (!allowed) {

@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -21,15 +20,9 @@ import { CreateRoleDto } from './dto/create-role.dto';
 import { ReplaceRolePermissionsDto } from './dto/replace-role-permissions.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { PermissionsGuard } from './guards/permission.guard';
+import { ParsePositiveBigIntIdPipe } from './pipes/positive-bigint-id.pipe';
 
 type AuthenticatedRequest = Request & { authUser: AuthenticatedUser };
-
-function parseId(value: string, name: string): bigint {
-  if (!/^[1-9]\d*$/.test(value)) {
-    throw new BadRequestException(`${name} must be a positive integer`);
-  }
-  return BigInt(value);
-}
 
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -45,20 +38,22 @@ export class RolesController {
 
   @Get('roles')
   @RequirePermissions('role:manage')
-  listRoles(@Param('storeId') storeId: string) {
-    return this.authorizationService.listRoles(parseId(storeId, 'storeId'));
+  listRoles(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+  ) {
+    return this.authorizationService.listRoles(storeId);
   }
 
   @Post('roles')
   @RequirePermissions('role:manage')
   createRole(
     @Req() request: AuthenticatedRequest,
-    @Param('storeId') storeId: string,
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
     @Body() data: CreateRoleDto,
   ) {
     return this.authorizationService.createRole(
       request.authUser.id,
-      parseId(storeId, 'storeId'),
+      storeId,
       data.name,
       data.permissions,
     );
@@ -68,14 +63,14 @@ export class RolesController {
   @RequirePermissions('role:manage')
   updateRoleName(
     @Req() request: AuthenticatedRequest,
-    @Param('storeId') storeId: string,
-    @Param('roleId') roleId: string,
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Param('roleId', new ParsePositiveBigIntIdPipe('roleId')) roleId: bigint,
     @Body() data: UpdateRoleDto,
   ) {
     return this.authorizationService.updateRoleName(
       request.authUser.id,
-      parseId(storeId, 'storeId'),
-      parseId(roleId, 'roleId'),
+      storeId,
+      roleId,
       data.name,
     );
   }
@@ -84,14 +79,14 @@ export class RolesController {
   @RequirePermissions('role:manage')
   replaceRolePermissions(
     @Req() request: AuthenticatedRequest,
-    @Param('storeId') storeId: string,
-    @Param('roleId') roleId: string,
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Param('roleId', new ParsePositiveBigIntIdPipe('roleId')) roleId: bigint,
     @Body() data: ReplaceRolePermissionsDto,
   ) {
     return this.authorizationService.replaceRolePermissions(
       request.authUser.id,
-      parseId(storeId, 'storeId'),
-      parseId(roleId, 'roleId'),
+      storeId,
+      roleId,
       data.permissions,
     );
   }
@@ -100,13 +95,13 @@ export class RolesController {
   @RequirePermissions('role:manage')
   deleteRole(
     @Req() request: AuthenticatedRequest,
-    @Param('storeId') storeId: string,
-    @Param('roleId') roleId: string,
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Param('roleId', new ParsePositiveBigIntIdPipe('roleId')) roleId: bigint,
   ) {
     return this.authorizationService.deleteRole(
       request.authUser.id,
-      parseId(storeId, 'storeId'),
-      parseId(roleId, 'roleId'),
+      storeId,
+      roleId,
     );
   }
 }
