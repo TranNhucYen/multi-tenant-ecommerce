@@ -72,7 +72,7 @@ The current Prisma setup lives in `apps/api`:
 Validate the schema without changing the database:
 
 ~~~powershell
-pnpm --filter api exec prisma validate --config prisma7.config.ts
+pnpm --filter api prisma validate --config prisma7.config.ts
 ~~~
 
 ### 4. Create and apply migrations
@@ -80,7 +80,7 @@ pnpm --filter api exec prisma validate --config prisma7.config.ts
 Create a migration file without applying it:
 
 ~~~powershell
-pnpm --filter api exec prisma migrate dev --name <migration_name> --create-only --config prisma7.config.ts
+pnpm --filter api prisma migrate dev --name <migration_name> --create-only --config prisma7.config.ts
 ~~~
 
 Review the generated SQL. Add PostgreSQL-only features, such as `CHECK` constraints, partial indexes, or functional indexes, to that migration when needed.
@@ -88,13 +88,19 @@ Review the generated SQL. Add PostgreSQL-only features, such as `CHECK` constrai
 Apply pending migrations to the local development database:
 
 ~~~powershell
-pnpm --filter api exec prisma migrate dev --config prisma7.config.ts
+pnpm --filter api prisma migrate dev --config prisma7.config.ts
 ~~~
 
 Generate Prisma Client after changing `schema.prisma`:
 
 ~~~powershell
-pnpm --filter api exec prisma generate --config prisma7.config.ts
+pnpm --filter api prisma generate --config prisma7.config.ts
+~~~
+
+Run the database seed:
+
+~~~powershell
+pnpm --filter api prisma db seed
 ~~~
 
 ## Common Commands
