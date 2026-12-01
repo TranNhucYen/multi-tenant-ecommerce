@@ -8,6 +8,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { PERMISSIONS } from '../authorization/permission-catalog';
+import { DEFAULT_ROLE_PRESETS } from '../authorization/role-presets';
 import { CreateStoreDto } from './dto/create-store.dto';
 
 @Injectable()
@@ -38,18 +39,10 @@ export class StoresService {
           data: { storeId: store.id },
         });
 
-        const role = await transaction.role.create({
-          data: {
-            storeId: store.id,
-            code: 'owner',
-            name: 'Chủ cửa hàng',
-          },
-        });
-
         const permissionCodes = Object.keys(PERMISSIONS);
         const permissions = await transaction.permission.findMany({
           where: { code: { in: permissionCodes } },
-          select: { id: true },
+          select: { id: true, code: true },
         });
 
         if (permissions.length !== permissionCodes.length) {
@@ -58,12 +51,34 @@ export class StoresService {
           );
         }
 
-        await transaction.rolePermission.createMany({
-          data: permissions.map(({ id }) => ({ roleId: role.id, permissionId: id })),
-        });
+        const permissionIdByCode = new Map(
+          permissions.map(({ id, code }) => [code, id]),
+        );
+        const roles: Array<{ id: bigint; code: string | null; name: string }> = [];
+        for (const preset of DEFAULT_ROLE_PRESETS) {
+          const role = await transaction.role.create({
+            data: { storeId: store.id, code: preset.code, name: preset.name },
+          });
+          roles.push(role);
+          const assignments = preset.permissions.map((code) => {
+            const permissionId = permissionIdByCode.get(code);
+            if (!permissionId) {
+              throw new InternalServerErrorException(
+                `Permission ${code} is missing from the database catalog.`,
+              );
+            }
+            return { roleId: role.id, permissionId };
+          });
+          await transaction.rolePermission.createMany({ data: assignments });
+        }
+
+        const ownerRole = roles.find(({ code }) => code === 'owner');
+        if (!ownerRole) {
+          throw new InternalServerErrorException('Owner role preset is missing.');
+        }
 
         await transaction.storeMember.create({
-          data: { userId: user.id, storeId: store.id, roleId: role.id },
+          data: { userId: user.id, storeId: store.id, roleId: ownerRole.id },
         });
 
         return {
@@ -71,7 +86,16 @@ export class StoresService {
           id: store.id.toString(),
           ownerId: store.ownerId.toString(),
           settings,
-          role: { id: role.id.toString(), code: role.code, name: role.name },
+          role: {
+            id: ownerRole.id.toString(),
+            code: ownerRole.code,
+            name: ownerRole.name,
+          },
+          roles: roles.map((role) => ({
+            id: role.id.toString(),
+            code: role.code,
+            name: role.name,
+          })),
         };
       });
     } catch (error) {
