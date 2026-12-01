@@ -1,12 +1,26 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { CreateStoreDto } from './dto/create-store.dto';
 import { StoresService } from './stores.service';
-import { SkipStorePermissionCheck } from '../authorization/decorators/require-permissions.decorator';
+import {
+  RequirePermissions,
+  SkipStorePermissionCheck,
+} from '../authorization/decorators/require-permissions.decorator';
 import { PermissionsGuard } from '../authorization/guards/permission.guard';
+import { ParsePositiveBigIntIdPipe } from '../authorization/pipes/positive-bigint-id.pipe';
+import { UpdateStoreSettingsDto } from './dto/update-store-settings.dto';
 
 type AuthenticatedRequest = Request & { authUser: AuthenticatedUser };
 
@@ -26,5 +40,22 @@ export class StoresController {
   @SkipStorePermissionCheck()
   findMine(@Req() request: AuthenticatedRequest) {
     return this.storesService.findMine(request.authUser);
+  }
+
+  @Get(':storeId/settings')
+  @RequirePermissions('store:update_settings')
+  getSettings(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+  ) {
+    return this.storesService.getSettings(storeId);
+  }
+
+  @Patch(':storeId/settings')
+  @RequirePermissions('store:update_settings')
+  updateSettings(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Body() data: UpdateStoreSettingsDto,
+  ) {
+    return this.storesService.updateSettings(storeId, data);
   }
 }
