@@ -12,6 +12,7 @@ import { DEFAULT_ROLE_PRESETS } from '../authorization/role-presets';
 import { CreateStoreDto } from './dto/create-store.dto';
 import { UpdateStoreSettingsDto } from './dto/update-store-settings.dto';
 import { assertActiveStore } from './assert-active-store';
+import { listActivePaymentMethods } from './assert-active-payment-method';
 import type { CreatePaymentMethodDto } from './dto/create-payment-method.dto';
 
 @Injectable()
@@ -162,12 +163,7 @@ export class StoresService {
   }
 
   async listPaymentMethods(storeId: bigint) {
-    const methods = await this.prisma.paymentMethod.findMany({
-      where: { storeId, isActive: true },
-      select: { id: true, name: true, type: true },
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    });
-    return methods.map((method) => ({ ...method, id: method.id.toString() }));
+    return listActivePaymentMethods(this.prisma, storeId);
   }
 
   async createPaymentMethod(storeId: bigint, data: CreatePaymentMethodDto) {
