@@ -11,6 +11,8 @@ import { PERMISSIONS } from '../authorization/permission-catalog';
 import { DEFAULT_ROLE_PRESETS } from '../authorization/role-presets';
 import { CreateStoreDto } from './dto/create-store.dto';
 import { UpdateStoreSettingsDto } from './dto/update-store-settings.dto';
+import { assertActiveStore } from './assert-active-store';
+import type { CreatePaymentMethodDto } from './dto/create-payment-method.dto';
 
 @Injectable()
 export class StoresService {
@@ -156,6 +158,26 @@ export class StoresService {
           ? { id: role.id.toString(), code: role.code, name: role.name }
           : null,
       };
+    });
+  }
+
+  async listPaymentMethods(storeId: bigint) {
+    const methods = await this.prisma.paymentMethod.findMany({
+      where: { storeId, isActive: true },
+      select: { id: true, name: true, type: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+    return methods.map((method) => ({ ...method, id: method.id.toString() }));
+  }
+
+  async createPaymentMethod(storeId: bigint, data: CreatePaymentMethodDto) {
+    return this.prisma.$transaction(async (tx) => {
+      await assertActiveStore(tx, storeId);
+      const method = await tx.paymentMethod.create({
+        data: { storeId, name: data.name, type: data.type },
+        select: { id: true, name: true, type: true },
+      });
+      return { ...method, id: method.id.toString() };
     });
   }
 

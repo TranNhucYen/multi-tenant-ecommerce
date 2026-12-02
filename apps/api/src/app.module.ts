@@ -12,6 +12,7 @@ import { CatalogModule } from './catalog/catalog.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { SuppliersModule } from './suppliers/suppliers.module';
 import { PurchaseOrdersModule } from './purchase-orders/purchase-orders.module';
+import { PurchaseInvoicesModule } from './purchase-invoices/purchase-invoices.module';
 import { PrismaExceptionFilter } from './prisma/prisma-exception.filter';
 
 @Module({
@@ -23,6 +24,7 @@ import { PrismaExceptionFilter } from './prisma/prisma-exception.filter';
     InventoryModule,
     SuppliersModule,
     PurchaseOrdersModule,
+    PurchaseInvoicesModule,
     ConfigModule.forRoot({ isGlobal: true })
   ],
   controllers: [AppController],
