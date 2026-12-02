@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type CashTransaction, type PurchaseInvoice } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertActivePaymentMethod } from '../stores/assert-active-payment-method';
 import { assertActiveStore } from '../stores/assert-active-store';
 import type { CreatePurchaseInvoiceDto, RecordPurchasePaymentDto } from './dto/purchase-invoice.dto';
 
@@ -91,13 +92,7 @@ export class PurchaseInvoicesService {
       }
 
       const paymentMethodId = BigInt(data.paymentMethodId);
-      const [method] = await tx.$queryRaw<{ is_active: boolean }[]>`
-        SELECT is_active FROM payment_methods
-        WHERE id = ${paymentMethodId} AND store_id = ${storeId}
-        FOR SHARE
-      `;
-      if (!method) throw new NotFoundException('Payment method not found in this store');
-      if (!method.is_active) throw new ConflictException('Payment method is inactive');
+      await assertActivePaymentMethod(tx, storeId, paymentMethodId);
 
       const payment = await tx.cashTransaction.create({
         data: {
