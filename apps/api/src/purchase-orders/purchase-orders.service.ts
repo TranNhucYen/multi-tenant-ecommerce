@@ -8,6 +8,7 @@ import { Prisma } from '../generated/prisma/client';
 import { parsePositiveBigIntId } from '../authorization/pipes/positive-bigint-id.pipe';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto';
+import type { ReceivePurchaseOrderDto } from './dto/receive-purchase-order.dto';
 
 const purchaseOrderInclude = {
   suppliers: { select: { id: true, name: true } },
@@ -21,9 +22,11 @@ const purchaseOrderInclude = {
   },
 } as const;
 
+const POSTGRES_INT_MAX = 2_147_483_647;
+
 @Injectable()
 export class PurchaseOrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   async list(storeId: bigint) {
     const orders = await this.prisma.purchaseOrder.findMany({
@@ -118,6 +121,131 @@ export class PurchaseOrdersService {
         include: purchaseOrderInclude,
       });
       return toPurchaseOrderResponse(updated);
+    }, { isolationLevel: 'ReadCommitted' });
+  }
+
+  async receive(
+    storeId: bigint,
+    purchaseOrderId: bigint,
+    actorId: bigint,
+    data: ReceivePurchaseOrderDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await assertActiveStore(tx, storeId);
+      await assertStoreMember(tx, storeId, actorId);
+
+      // Lock the order before checking remaining quantities so receipts cannot race.
+      const [order] = await tx.$queryRaw<{ id: bigint; code: string; status: string }[]>`
+        SELECT id, code, status::text FROM purchase_orders
+        WHERE id = ${purchaseOrderId} AND store_id = ${storeId}
+        FOR UPDATE
+        `;
+      if (!order) throw new NotFoundException('Purchase order not found in this store');
+      if (order.status !== 'ordered') {
+        throw new ConflictException('Only ordered purchase orders can receive goods');
+      }
+
+      const orderItems = await tx.purchaseOrderItem.findMany({
+        where: { purchaseOrderId, storeId },
+        orderBy: { variantId: 'asc' },
+      });
+      const orderItemsByVariant = new Map(
+        orderItems.map((item) => [item.variantId.toString(), item]),
+      );
+      // Validate the batch, then sort by variant ID for consistent lock order.
+      const receipts = data.items.map((receipt) => {
+        const item = orderItemsByVariant.get(receipt.variantId);
+        if (!item) {
+          throw new NotFoundException('Product variant is not part of this purchase order');
+        }
+        if (receipt.quantity > item.quantity - item.receivedQuantity) {
+          throw new ConflictException('Received quantity cannot exceed the ordered quantity');
+        }
+        return { item, receivedQuantity: receipt.quantity };
+      }).sort((left, right) =>
+        left.item.variantId < right.item.variantId ? -1 : 1,
+      );
+
+      for (const { item, receivedQuantity } of receipts) {
+        // Order progress uses purchase units. Inventory uses base units.
+        const quantityChange = receivedQuantity * item.conversionRate;
+        if (!Number.isSafeInteger(quantityChange) || quantityChange > POSTGRES_INT_MAX) {
+          throw new ConflictException('Received base quantity exceeds the supported inventory range');
+        }
+
+        // Lock stock before reading and locking its current cost.
+        const [level] = await tx.$queryRaw<{ quantity: number }[]>`
+          SELECT quantity FROM inventory_levels
+          WHERE store_id = ${storeId} AND variant_id = ${item.variantId}
+          FOR UPDATE
+        `;
+        if (!level) throw new NotFoundException('Inventory level not found in this store');
+
+        const [variant] = await tx.$queryRaw<{ cost_price: Prisma.Decimal }[]>`
+          SELECT cost_price FROM product_variants
+          WHERE store_id = ${storeId} AND id = ${item.variantId}
+          FOR UPDATE
+        `;
+        if (!variant) throw new NotFoundException('Product variant not found in this store');
+
+        const quantityAfter = level.quantity + quantityChange;
+        if (!Number.isSafeInteger(quantityAfter) || quantityAfter > POSTGRES_INT_MAX) {
+          throw new ConflictException('Inventory quantity exceeds the supported range');
+        }
+
+        // MAC is the combined value of old and incoming stock divided by the new base quantity.
+        const newCostPrice = 
+          new Prisma.Decimal(level.quantity)
+          .mul(variant.cost_price)
+          .add(new Prisma.Decimal(receivedQuantity).mul(item.unitCost))
+          .div(quantityAfter)
+          .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+        await tx.inventoryLevel.update({
+          where: { variantId: item.variantId, storeId },
+          data: { quantity: quantityAfter },
+        });
+        await tx.productVariant.update({
+          where: { id_storeId: { id: item.variantId, storeId } },
+          data: { costPrice: newCostPrice },
+        });
+        await tx.purchaseOrderItem.update({
+          where: { id: item.id },
+          data: { receivedQuantity: { increment: receivedQuantity } },
+        });
+        await tx.stockMovement.create({
+          data: {
+            storeId,
+            variantId: item.variantId,
+            type: 'purchase_in',
+            quantityChange,
+            quantityAfter,
+            referenceType: 'purchase_order',
+            referenceId: purchaseOrderId,
+            note: `Nhận hàng từ đơn nhập ${order.code}`,
+            createdBy: actorId,
+          },
+        });
+      }
+
+      // Complete the order only when prior receipts plus this batch fill every line.
+      const fullyReceived = orderItems.every((item) => {
+        const receipt = receipts.find(({ item: receivedItem }) => receivedItem.id === item.id);
+        return item.receivedQuantity + (receipt?.receivedQuantity ?? 0) === item.quantity;
+      });
+      if (fullyReceived) {
+        await tx.purchaseOrder.update({
+          where: { id: purchaseOrderId, storeId },
+          data: { status: 'received', receivedAt: new Date() },
+        });
+      }
+
+      const updatedOrder = await tx.purchaseOrder.findFirst({
+        where: { id: purchaseOrderId, storeId },
+        include: purchaseOrderInclude,
+      });
+      if (!updatedOrder) throw new NotFoundException('Purchase order not found in this store');
+      return toPurchaseOrderResponse(updatedOrder);
     }, { isolationLevel: 'ReadCommitted' });
   }
 }

@@ -7,6 +7,7 @@ import { RequirePermissions } from '../authorization/decorators/require-permissi
 import { PermissionsGuard } from '../authorization/guards/permission.guard';
 import { ParsePositiveBigIntIdPipe } from '../authorization/pipes/positive-bigint-id.pipe';
 import { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto';
+import { ReceivePurchaseOrderDto } from './dto/receive-purchase-order.dto';
 import { PurchaseOrdersService } from './purchase-orders.service';
 
 @ApiBearerAuth()
@@ -47,5 +48,21 @@ export class PurchaseOrdersController {
     @Param('purchaseOrderId', new ParsePositiveBigIntIdPipe('purchaseOrderId')) purchaseOrderId: bigint,
   ) {
     return this.purchaseOrdersService.placeOrder(storeId, purchaseOrderId);
+  }
+
+  @Post(':purchaseOrderId/receive')
+  @RequirePermissions('purchase:receive')
+  receive(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Param('purchaseOrderId', new ParsePositiveBigIntIdPipe('purchaseOrderId')) purchaseOrderId: bigint,
+    @Req() request: Request & { authUser: AuthenticatedUser },
+    @Body() data: ReceivePurchaseOrderDto,
+  ) {
+    return this.purchaseOrdersService.receive(
+      storeId,
+      purchaseOrderId,
+      request.authUser.id,
+      data,
+    );
   }
 }
