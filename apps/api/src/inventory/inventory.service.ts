@@ -1,12 +1,12 @@
 import {
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import type { StockMovement } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertActiveStore } from '../stores/assert-active-store';
 import type { OpeningStockDto } from './dto/opening-stock.dto';
 
 const MOVEMENTS_PAGE_SIZE = 50;
@@ -57,11 +57,7 @@ export class InventoryService {
     data: OpeningStockDto,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const [store] = await tx.$queryRaw<{ status: string }[]>`
-        SELECT status::text FROM stores WHERE id = ${storeId} FOR SHARE
-      `;
-      if (!store) throw new NotFoundException('Store not found');
-      if (store.status !== 'active') throw new ForbiddenException('Store is suspended');
+      await assertActiveStore(tx, storeId);
 
       // Every stock writer must lock this row before changing balance or history.
       const [level] = await tx.$queryRaw<{ quantity: number }[]>`
