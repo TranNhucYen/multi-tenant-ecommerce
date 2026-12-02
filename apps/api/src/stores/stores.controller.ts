@@ -21,6 +21,7 @@ import {
 import { PermissionsGuard } from '../authorization/guards/permission.guard';
 import { ParsePositiveBigIntIdPipe } from '../authorization/pipes/positive-bigint-id.pipe';
 import { UpdateStoreSettingsDto } from './dto/update-store-settings.dto';
+import { CreatePaymentMethodDto } from './dto/create-payment-method.dto';
 
 type AuthenticatedRequest = Request & { authUser: AuthenticatedUser };
 
@@ -40,6 +41,23 @@ export class StoresController {
   @SkipStorePermissionCheck()
   findMine(@Req() request: AuthenticatedRequest) {
     return this.storesService.findMine(request.authUser);
+  }
+
+  @Get(':storeId/payment-methods')
+  @RequirePermissions('purchase:pay')
+  listPaymentMethods(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+  ) {
+    return this.storesService.listPaymentMethods(storeId);
+  }
+
+  @Post(':storeId/payment-methods')
+  @RequirePermissions('payment_method:manage')
+  createPaymentMethod(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Body() data: CreatePaymentMethodDto,
+  ) {
+    return this.storesService.createPaymentMethod(storeId, data);
   }
 
   @Get(':storeId/settings')
