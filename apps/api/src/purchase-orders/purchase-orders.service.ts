@@ -7,6 +7,7 @@ import {
 import { Prisma } from '../generated/prisma/client';
 import { parsePositiveBigIntId } from '../authorization/pipes/positive-bigint-id.pipe';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertActiveStore } from '../stores/assert-active-store';
 import type { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto';
 import type { ReceivePurchaseOrderDto } from './dto/receive-purchase-order.dto';
 
@@ -248,17 +249,6 @@ export class PurchaseOrdersService {
       return toPurchaseOrderResponse(updatedOrder);
     }, { isolationLevel: 'ReadCommitted' });
   }
-}
-
-async function assertActiveStore(
-  tx: Prisma.TransactionClient,
-  storeId: bigint,
-) {
-  const [store] = await tx.$queryRaw<{ status: string }[]>`
-    SELECT status::text FROM stores WHERE id = ${storeId} FOR SHARE
-  `;
-  if (!store) throw new NotFoundException('Store not found');
-  if (store.status !== 'active') throw new ForbiddenException('Store is suspended');
 }
 
 async function assertStoreMember(

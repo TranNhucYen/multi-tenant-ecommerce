@@ -1,10 +1,7 @@
-import {
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type { Supplier } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertActiveStore } from '../stores/assert-active-store';
 import type { CreateSupplierDto } from './dto/create-supplier.dto';
 
 @Injectable()
@@ -21,13 +18,7 @@ export class SuppliersService {
 
   async create(storeId: bigint, data: CreateSupplierDto) {
     return this.prisma.$transaction(async (transaction) => {
-      const [store] = await transaction.$queryRaw<{ status: string }[]>`
-        SELECT status::text FROM stores WHERE id = ${storeId} FOR SHARE`;
-        
-      if (!store) throw new NotFoundException('Store not found');
-      if (store.status !== 'active') {
-        throw new ForbiddenException('Store is suspended');
-      }
+      await assertActiveStore(transaction, storeId);
 
       const supplier = await transaction.supplier.create({
         data: {
