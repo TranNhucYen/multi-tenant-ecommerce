@@ -1,0 +1,685 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  Prisma,
+  type Order,
+  type OrderStatu,
+} from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { assertActivePaymentMethod } from '../stores/assert-active-payment-method';
+import { assertActiveStore } from '../stores/assert-active-store';
+import type {
+  AddCartItemDto,
+  CancelOrderDto,
+  CheckoutCartDto,
+  CreateManualOrderDto,
+  CreatePosOrderDto,
+  RecordCancellationRefundDto,
+  UpdateOrderStatusDto,
+} from './dto/order.dto';
+import {
+  getCartLines,
+  loadSellingUnits,
+  lockCustomer,
+  maxOrderLines,
+  readCart,
+} from './order-cart';
+import {
+  cancelOrderPromotions,
+  priceOrder,
+  redeemOrderPromotions,
+} from '../promotions/order-promotions';
+import {
+  assertStock,
+  deductOrderStock,
+  groupBaseQuantities,
+  lockStock,
+  restoreOrderStock,
+} from './order-stock';
+
+const detailInclude = {
+  orderItems: { orderBy: { id: 'asc' } },
+  orderStatusLogs: { orderBy: { id: 'asc' } },
+  promotionRedemptions: { orderBy: { id: 'asc' } },
+  payments: { orderBy: { id: 'asc' } },
+  salesInvoices: true,
+} satisfies Prisma.OrderInclude;
+
+type OrderDetail = Prisma.OrderGetPayload<{ include: typeof detailInclude }>;
+type CreateOrder =
+  | {
+      channel: 'online';
+      customerId: bigint;
+      actorId: null;
+      data: CheckoutCartDto;
+    }
+  | { channel: 'manual'; actorId: bigint; data: CreateManualOrderDto }
+  | { channel: 'pos'; actorId: bigint; data: CreatePosOrderDto };
+
+@Injectable()
+export class OrdersService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async list(storeId: bigint, beforeId?: bigint) {
+    const rows = await this.prisma.order.findMany({
+      where: {
+        storeId,
+        id: beforeId === undefined ? undefined : { lt: beforeId },
+      },
+      orderBy: { id: 'desc' },
+      take: 51,
+    });
+    const orders = rows.slice(0, 50);
+    return {
+      orders: orders.map(toOrderResponse),
+      nextBeforeId: rows[50] ? orders[49]!.id.toString() : null,
+    };
+  }
+
+  async get(storeId: bigint, orderId: bigint) {
+    return toOrderDetail(await getOrder(this.prisma, storeId, orderId));
+  }
+
+  async getCart(storeId: bigint, customerId: bigint) {
+    return this.prisma.$transaction(async (tx) => {
+      await assertActiveStore(tx, storeId);
+      await lockCustomer(tx, storeId, customerId);
+      const { lines } = await getCartLines(tx, storeId, customerId);
+      return readCart(tx, storeId, lines);
+    });
+  }
+
+  async addCartItem(storeId: bigint, customerId: bigint, data: AddCartItemDto) {
+    return this.prisma.$transaction(async (tx) => {
+      await assertActiveStore(tx, storeId);
+      await lockCustomer(tx, storeId, customerId);
+      const { cartId, lines } = await getCartLines(tx, storeId, customerId);
+      const variantUnitId = BigInt(data.variantUnitId);
+      const existing = lines.find(
+        (line) => line.variantUnitId === variantUnitId,
+      );
+      const quantity = (existing?.quantity ?? 0) + data.quantity;
+      const nextLines = [
+        ...lines.filter((line) => line.variantUnitId !== variantUnitId),
+        { variantUnitId, quantity },
+      ];
+      if (nextLines.length > maxOrderLines)
+        throw new ConflictException('Cart has too many items');
+      const cartItems = await readCart(tx, storeId, nextLines);
+      if (
+        !cartItems.find((line) => line.variantUnitId === data.variantUnitId)
+          ?.available
+      ) {
+        throw new ConflictException(
+          'The requested cart quantity is unavailable',
+        );
+      }
+      const id =
+        cartId ??
+        (
+          await tx.cart.create({
+            data: { storeId, customerId },
+            select: { id: true },
+          })
+        ).id;
+      await tx.cartItem.upsert({
+        where: { cartId_variantUnitId: { cartId: id, variantUnitId } },
+        create: { cartId: id, storeId, variantUnitId, quantity },
+        update: { quantity, updatedAt: new Date() },
+      });
+      return cartItems;
+    });
+  }
+
+  async removeCartItem(
+    storeId: bigint,
+    customerId: bigint,
+    variantUnitId: bigint,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      await assertActiveStore(tx, storeId);
+      await lockCustomer(tx, storeId, customerId);
+      await tx.cartItem.deleteMany({
+        where: { storeId, variantUnitId, carts: { customerId, storeId } },
+      });
+    });
+  }
+
+  async create(storeId: bigint, input: CreateOrder) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await assertActiveStore(tx, storeId);
+        const { data, actorId, channel } = input;
+        // Serializes retries even if the cart was consumed or the code prefix changed.
+        const requestKey = `order:${storeId}:${data.requestId}`;
+        await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${requestKey}, 0))`;
+        const suffix = `-${data.requestId}`;
+        const existing = await tx.order.findFirst({
+          where: { storeId, code: { endsWith: suffix } },
+          include: detailInclude,
+        });
+        const customerId = await resolveCustomerId(tx, storeId, input);
+        if (existing) {
+          if (
+            existing.channel !== channel ||
+            existing.customerId !== customerId
+          ) {
+            throw new ConflictException(
+              'Request ID already belongs to another order',
+            );
+          }
+          return toOrderDetail(existing);
+        }
+
+        const customer = await lockCustomer(tx, storeId, customerId);
+        const settings = await getSettings(tx, storeId);
+        const cart =
+          channel === 'online'
+            ? await getCartLines(tx, storeId, customerId)
+            : undefined;
+        const lines =
+          channel === 'online'
+            ? cart!.lines
+            : input.data.items.map((item) => ({
+                variantUnitId: BigInt(item.variantUnitId),
+                quantity: item.quantity,
+              }));
+        if (lines.length === 0 || lines.length > maxOrderLines) {
+          throw new BadRequestException(
+            'Order must contain between 1 and 100 items',
+          );
+        }
+
+        const ids = lines.map(({ variantUnitId }) => variantUnitId);
+        const units = await tx.variantUnit.findMany({
+          where: { storeId, id: { in: ids } },
+          select: { variantId: true },
+        });
+        const levels = await lockStock(tx, storeId, [
+          ...new Set(units.map(({ variantId }) => variantId)),
+        ]);
+        const items = await loadSellingUnits(
+          tx,
+          storeId,
+          lines,
+          channel === 'online',
+        );
+        const quantities = groupBaseQuantities(
+          items.map(({ variant, baseQuantity }) => ({
+            variantId: variant.id,
+            baseQuantity,
+          })),
+        );
+        assertStock(quantities, levels);
+
+        const pricing = await priceOrder(
+          tx,
+          storeId,
+          data.codes,
+          items.map(({ product, unit, quantity }) => ({
+            productId: product.id,
+            unitPrice: unit.price,
+            quantity,
+          })),
+          settings.currencyCode,
+        );
+        const shippingFee = new Prisma.Decimal(data.shippingFee);
+        if (
+          !settings.shippingEnabled &&
+          (shippingFee.gt(0) || data.addressId)
+        ) {
+          throw new BadRequestException('Shipping is disabled for this store');
+        }
+        if (shippingFee.gt(0) && !data.addressId)
+          throw new BadRequestException('Shipping requires an address');
+        const address = data.addressId
+          ? await tx.customerAddress.findFirst({
+              where: { id: BigInt(data.addressId), storeId, customerId },
+            })
+          : null;
+        if (data.addressId && !address)
+          throw new NotFoundException(
+            'Customer address not found in this store',
+          );
+        const totalAmount = pricing.merchandiseTotal.add(shippingFee);
+        const status: OrderStatu =
+          channel === 'pos' || (channel === 'manual' && input.data.completed)
+            ? 'completed'
+            : settings.onlineRequiresConfirmation
+              ? 'pending'
+              : 'confirmed';
+
+        const order = await tx.order.create({
+          data: {
+            storeId,
+            code: settings.orderCodePrefix + suffix,
+            customerId,
+            createdBy: actorId,
+            channel,
+            status,
+            subtotal: pricing.subtotal,
+            discountAmount: pricing.orderDiscountAmount,
+            shippingFee,
+            totalAmount,
+            receiverName: address?.receiverName ?? customer.full_name,
+            receiverPhone: address?.receiverPhone ?? customer.phone,
+            shippingAddress: address
+              ? [
+                  address.addressLine,
+                  address.ward,
+                  address.district,
+                  address.province,
+                ].join(', ')
+              : null,
+            note: data.note,
+            orderItems: {
+              create: items.map(
+                (
+                  { unit, variant, product, quantity, baseQuantity },
+                  index,
+                ) => ({
+                  variantId: variant.id,
+                  productName: product.name,
+                  variantName: variant.name,
+                  sku: variant.sku,
+                  unitName: unit.units.name,
+                  conversionRate: unit.conversionRate,
+                  quantity,
+                  baseQuantity,
+                  unitPrice: unit.price,
+                  unitCost: variant.costPrice.mul(unit.conversionRate),
+                  discountAmount: pricing.lines[index]!.discountAmount,
+                  lineTotal: pricing.lines[index]!.lineTotal,
+                }),
+              ),
+            },
+            orderStatusLogs: { create: { status, createdBy: actorId } },
+          },
+        });
+        if (status !== 'pending' || settings.deductStockAt === 'created') {
+          await deductOrderStock(tx, order, actorId, quantities, levels);
+        }
+        await redeemOrderPromotions(tx, order, pricing.redemptions);
+        if (channel === 'pos') {
+          await recordPosPayments(
+            tx,
+            order,
+            input.actorId,
+            input.data.payments,
+          );
+          if (input.data.issueInvoice)
+            await issuePosInvoice(
+              tx,
+              order,
+              settings.invoiceCodePrefix,
+              data.requestId,
+            );
+        }
+        if (cart?.cartId !== undefined) {
+          await tx.cartItem.deleteMany({
+            where: { storeId, cartId: cart.cartId },
+          });
+        }
+        return toOrderDetail(await getOrder(tx, storeId, order.id));
+      },
+      { isolationLevel: 'ReadCommitted' },
+    );
+  }
+
+  async updateStatus(
+    storeId: bigint,
+    orderId: bigint,
+    actorId: bigint,
+    data: UpdateOrderStatusDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await assertActiveStore(tx, storeId);
+      const order = await lockOrder(tx, storeId, orderId);
+      if (order.status === data.status) return toOrderDetail(order);
+      const settings = await getSettings(tx, storeId);
+      const next = nextOrderStatus(order.status, settings.useProcessingStep);
+      if (data.status !== next)
+        throw new ConflictException('Invalid order status transition');
+      if (data.status === 'confirmed' || data.status === 'completed') {
+        await deductOrderStock(
+          tx,
+          order,
+          actorId,
+          groupBaseQuantities(order.orderItems),
+        );
+      }
+      await writeStatus(tx, order, actorId, data.status, data.note);
+      return toOrderDetail(await getOrder(tx, storeId, orderId));
+    });
+  }
+
+  async cancel(
+    storeId: bigint,
+    orderId: bigint,
+    actorId: bigint,
+    data: CancelOrderDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await assertActiveStore(tx, storeId);
+      const order = await lockOrder(tx, storeId, orderId);
+      if (order.status === 'cancelled' && !data.stockRecovered)
+        return toOrderDetail(order);
+      if (order.status === 'completed' && order.channel !== 'pos') {
+        throw new ConflictException(
+          'Completed orders must use the sales return workflow',
+        );
+      }
+      const shipments = await tx.shipment.findMany({
+        where: { storeId, orderId },
+        select: { status: true },
+      });
+      if (shipments.some(({ status }) => status === 'delivered')) {
+        throw new ConflictException(
+          'Delivered orders must use the sales return workflow',
+        );
+      }
+      if (
+        data.stockRecovered &&
+        shipments.some(
+          ({ status }) =>
+            status === 'picked_up' ||
+            status === 'in_transit' ||
+            status === 'failed',
+        )
+      ) {
+        throw new ConflictException(
+          'Confirm the shipment has returned before restoring stock',
+        );
+      }
+      if (data.stockRecovered) await restoreOrderStock(tx, order, actorId);
+      if (order.status === 'cancelled') return toOrderDetail(order);
+      if (order.status !== 'completed')
+        await cancelOrderPromotions(tx, storeId, orderId);
+      await writeStatus(tx, order, actorId, 'cancelled', data.reason);
+      return toOrderDetail(await getOrder(tx, storeId, orderId));
+    });
+  }
+
+  async recordCancellationRefund(
+    storeId: bigint,
+    orderId: bigint,
+    actorId: bigint,
+    data: RecordCancellationRefundDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await assertActiveStore(tx, storeId);
+      const order = await lockOrder(tx, storeId, orderId);
+      if (order.status !== 'cancelled')
+        throw new ConflictException('Order must be cancelled first');
+      const amount = new Prisma.Decimal(data.amount);
+      const paymentMethodId = BigInt(data.paymentMethodId);
+      const marker = `Cancellation refund for order ${order.id} (${order.code}) | `;
+      const requestMarker = `${marker}${data.requestId} | `;
+      const note = `${requestMarker}${amount} | ${data.evidence}`;
+      // The schema has no FK for a cancellation refund. Reconcile entries under the order lock.
+      const refunds = await tx.cashTransaction.findMany({
+        where: {
+          storeId,
+          type: 'payment',
+          referenceType: null,
+          referenceId: null,
+          note: { startsWith: marker },
+        },
+        select: { note: true, amount: true, paymentMethodId: true },
+      });
+      const existing = refunds.find((refund) =>
+        refund.note?.startsWith(requestMarker),
+      );
+      if (existing) {
+        if (
+          existing.note !== note ||
+          existing.paymentMethodId !== paymentMethodId
+        ) {
+          throw new ConflictException(
+            'Request ID already belongs to a different refund',
+          );
+        }
+        return toOrderDetail(order);
+      }
+      const received = order.payments.reduce(
+        (sum, payment) => sum.add(payment.amount),
+        new Prisma.Decimal(0),
+      );
+      const refunded = refunds.reduce(
+        (sum, refund) => sum.add(refund.amount),
+        amount,
+      );
+      if (refunded.gt(received))
+        throw new ConflictException('Refund exceeds the amount still owed');
+      await assertActivePaymentMethod(tx, storeId, paymentMethodId);
+      await tx.cashTransaction.create({
+        data: {
+          storeId,
+          paymentMethodId,
+          amount,
+          type: 'payment',
+          note,
+          createdBy: actorId,
+        },
+      });
+      if (refunded.eq(received)) {
+        await tx.order.update({
+          where: { id_storeId: { id: orderId, storeId } },
+          data: { paymentStatus: 'refunded', updatedAt: new Date() },
+        });
+      }
+      return toOrderDetail(await getOrder(tx, storeId, orderId));
+    });
+  }
+}
+
+export function nextOrderStatus(
+  status: OrderStatu,
+  useProcessingStep: boolean,
+): OrderStatu | undefined {
+  switch (status) {
+    case 'pending':
+      return 'confirmed';
+    case 'confirmed':
+      return useProcessingStep ? 'processing' : 'completed';
+    case 'processing':
+      return 'completed';
+    default:
+      return undefined;
+  }
+}
+
+async function resolveCustomerId(
+  tx: Prisma.TransactionClient,
+  storeId: bigint,
+  input: CreateOrder,
+) {
+  if (input.channel === 'online') return input.customerId;
+  if (input.data.customerId) return BigInt(input.data.customerId);
+  const customer = await tx.customer.findFirst({
+    where: { storeId, isDefault: true },
+    select: { id: true },
+  });
+  if (!customer)
+    throw new NotFoundException('Default customer not found in this store');
+  return customer.id;
+}
+
+async function getSettings(tx: Prisma.TransactionClient, storeId: bigint) {
+  const settings = await tx.storeSetting.findUnique({ where: { storeId } });
+  if (!settings) throw new NotFoundException('Store settings not found');
+  return settings;
+}
+
+async function getOrder(
+  tx: Prisma.TransactionClient,
+  storeId: bigint,
+  orderId: bigint,
+) {
+  const order = await tx.order.findUnique({
+    where: { id_storeId: { id: orderId, storeId } },
+    include: detailInclude,
+  });
+  if (!order) throw new NotFoundException('Order not found in this store');
+  return order;
+}
+
+async function lockOrder(
+  tx: Prisma.TransactionClient,
+  storeId: bigint,
+  orderId: bigint,
+) {
+  const [row] = await tx.$queryRaw<{ id: bigint }[]>`
+    SELECT id FROM orders WHERE id = ${orderId} AND store_id = ${storeId} FOR UPDATE
+  `;
+  if (!row) throw new NotFoundException('Order not found in this store');
+  return getOrder(tx, storeId, orderId);
+}
+
+async function writeStatus(
+  tx: Prisma.TransactionClient,
+  order: Order,
+  actorId: bigint,
+  status: OrderStatu,
+  note?: string,
+) {
+  await tx.order.update({
+    where: { id_storeId: { id: order.id, storeId: order.storeId } },
+    data: {
+      status,
+      updatedAt: new Date(),
+      orderStatusLogs: { create: { status, createdBy: actorId, note } },
+    },
+  });
+}
+
+async function recordPosPayments(
+  tx: Prisma.TransactionClient,
+  order: Order,
+  actorId: bigint,
+  payments: CreatePosOrderDto['payments'],
+) {
+  const { id: orderId, storeId, totalAmount } = order;
+  const received = payments.reduce(
+    (sum, payment) => sum.add(payment.amount),
+    new Prisma.Decimal(0),
+  );
+  if (received.gt(totalAmount))
+    throw new BadRequestException('POS payments exceed the order total');
+  for (const receipt of payments) {
+    const paymentMethodId = BigInt(receipt.paymentMethodId);
+    await assertActivePaymentMethod(tx, storeId, paymentMethodId);
+    const payment = await tx.payment.create({
+      data: { orderId, storeId, paymentMethodId, amount: receipt.amount },
+    });
+    await tx.cashTransaction.create({
+      data: {
+        storeId,
+        paymentMethodId,
+        type: 'receipt',
+        amount: payment.amount,
+        referenceType: 'order_payment',
+        referenceId: payment.id,
+        createdBy: actorId,
+      },
+    });
+  }
+  if (received.gt(0)) {
+    await tx.order.update({
+      where: { id_storeId: { id: orderId, storeId } },
+      data: { paymentStatus: received.eq(totalAmount) ? 'paid' : 'partial' },
+    });
+  }
+}
+
+async function issuePosInvoice(
+  tx: Prisma.TransactionClient,
+  order: Order,
+  prefix: string,
+  requestId: string,
+) {
+  const seller = await tx.store.findUniqueOrThrow({
+    where: { id: order.storeId },
+  });
+  await tx.salesInvoice.create({
+    data: {
+      storeId: order.storeId,
+      orderId: order.id,
+      code: `${prefix}-${requestId}`,
+      totalAmount: order.totalAmount,
+      sellerName: seller.name,
+      sellerAddress: seller.address,
+      sellerPhone: seller.phone,
+      sellerTaxCode: seller.taxCode,
+    },
+  });
+}
+
+function toOrderResponse(order: Order) {
+  return {
+    ...order,
+    id: order.id.toString(),
+    storeId: order.storeId.toString(),
+    customerId: order.customerId.toString(),
+    createdBy: order.createdBy?.toString() ?? null,
+    subtotal: order.subtotal.toString(),
+    discountAmount: order.discountAmount.toString(),
+    totalAmount: order.totalAmount.toString(),
+    shippingFee: order.shippingFee.toString(),
+  };
+}
+
+function toOrderDetail({
+  orderItems,
+  orderStatusLogs,
+  promotionRedemptions,
+  payments,
+  salesInvoices,
+  ...order
+}: OrderDetail) {
+  function row<T extends { id: bigint; storeId: bigint; orderId: bigint }>(
+    record: T,
+  ) {
+    return {
+      ...record,
+      id: record.id.toString(),
+      storeId: record.storeId.toString(),
+      orderId: record.orderId.toString(),
+    };
+  }
+  return {
+    ...toOrderResponse(order),
+    orderItems: orderItems.map((item) => ({
+      ...row(item),
+      variantId: item.variantId.toString(),
+      unitPrice: item.unitPrice.toString(),
+      unitCost: item.unitCost.toString(),
+      discountAmount: item.discountAmount.toString(),
+      lineTotal: item.lineTotal.toString(),
+    })),
+    orderStatusLogs: orderStatusLogs.map((log) => ({
+      ...row(log),
+      createdBy: log.createdBy?.toString() ?? null,
+    })),
+    promotionRedemptions: promotionRedemptions.map((redemption) => ({
+      ...row(redemption),
+      promotionId: redemption.promotionId.toString(),
+      customerId: redemption.customerId.toString(),
+      promotionCodeId: redemption.promotionCodeId?.toString() ?? null,
+      discountAmount: redemption.discountAmount.toString(),
+    })),
+    payments: payments.map((payment) => ({
+      ...row(payment),
+      paymentMethodId: payment.paymentMethodId.toString(),
+      amount: payment.amount.toString(),
+    })),
+    salesInvoices: salesInvoices.map((invoice) => ({
+      ...row(invoice),
+      totalAmount: invoice.totalAmount.toString(),
+    })),
+  };
+}
