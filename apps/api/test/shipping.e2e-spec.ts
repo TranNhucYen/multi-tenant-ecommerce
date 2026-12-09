@@ -81,7 +81,9 @@ describeWithDatabase('Manual shipments (PostgreSQL)', () => {
       where: { userId_storeId: { userId: actorId, storeId } },
     });
     const permissions = await prisma.permission.findMany({
-      where: { code: { in: ['shipping:manage', 'payment:record'] } },
+      where: {
+        code: { in: ['shipping:manage', 'payment:record', 'order:cancel'] },
+      },
       select: { id: true },
     });
     await prisma.rolePermission.createMany({
@@ -107,11 +109,24 @@ describeWithDatabase('Manual shipments (PostgreSQL)', () => {
     });
     return {
       storeId,
+      actorId,
       order,
       carrierId: carrier.id.toString(),
       auth: authentication(actorId),
       orderPath: `/stores/${storeId}/orders/${order.id}`,
     };
+  }
+
+  function updateShipment(
+    { orderPath, auth }: Awaited<ReturnType<typeof fixture>>,
+    shipmentId: string,
+    status: string,
+    note?: string,
+  ) {
+    return api()
+      .patch(`${orderPath}/shipments/${shipmentId}/status`)
+      .set(auth)
+      .send({ status, note });
   }
 
   it('creates a default self-delivery carrier and lets staff manage carrier settings', async () => {
@@ -271,18 +286,19 @@ describeWithDatabase('Manual shipments (PostgreSQL)', () => {
     const first = await create().expect(201);
     const { id: firstId } = first.body as { id: string };
     expect(first.body).toMatchObject({ codAmount: '0' });
-    await prisma.shipment.update({
-      where: { id: BigInt(firstId) },
-      data: { status: 'failed' },
-    });
+    await updateShipment(
+      f,
+      firstId,
+      'failed',
+      'Courier did not collect the parcel',
+    ).expect(200);
 
     const replacement = await create().expect(201);
     const { id: nextId } = replacement.body as { id: string };
     expect(nextId).not.toBe(firstId);
-    await prisma.shipment.update({
-      where: { id: BigInt(nextId) },
-      data: { status: 'delivered' },
-    });
+    await updateShipment(f, nextId, 'picked_up').expect(200);
+    await updateShipment(f, nextId, 'in_transit').expect(200);
+    await updateShipment(f, nextId, 'delivered').expect(200);
     await create().expect(409);
     const history = await api().get(path).set(f.auth).expect(200);
     expect(history.body).toMatchObject([
@@ -291,6 +307,141 @@ describeWithDatabase('Manual shipments (PostgreSQL)', () => {
     ]);
     await expect(
       prisma.payment.count({ where: { orderId: f.order.id } }),
+    ).resolves.toBe(0);
+  });
+
+  it('records shipment events and timestamps once and completes delivery without collecting COD', async () => {
+    const [f, foreign] = [await fixture(), await fixture()];
+    const { prisma } = database;
+    const path = `${f.orderPath}/shipments`;
+    const shipment = await api()
+      .post(path)
+      .set(f.auth)
+      .send({ carrierId: f.carrierId, collectOnDelivery: true })
+      .expect(201);
+    const { id } = shipment.body as { id: string };
+
+    await updateShipment(f, id, 'delivered').expect(409);
+    await updateShipment(foreign, id, 'picked_up').expect(404);
+    const pickups = await Promise.all([
+      updateShipment(f, id, 'picked_up', 'Driver collected the parcel'),
+      updateShipment(f, id, 'picked_up', 'Driver collected the parcel'),
+    ]);
+    expect(pickups.map(({ status }) => status)).toEqual([200, 200]);
+    expect(pickups[0]?.body).toEqual(pickups[1]?.body);
+    await updateShipment(f, id, 'in_transit').expect(200);
+    const delivery = await updateShipment(
+      f,
+      id,
+      'delivered',
+      'Signed at destination',
+    ).expect(200);
+    await updateShipment(f, id, 'delivered', 'Signed at destination').expect(
+      200,
+      delivery.body as object,
+    );
+    await updateShipment(f, id, 'returned').expect(409);
+
+    const result = delivery.body as {
+      shippedAt: string;
+      deliveredAt: string;
+      events: { status: string; note: string | null; occurredAt: string }[];
+    };
+    expect(result.events.map(({ status }) => status)).toEqual([
+      'pending',
+      'picked_up',
+      'in_transit',
+      'delivered',
+    ]);
+    expect(result.events[1]).toMatchObject({
+      occurredAt: result.shippedAt,
+      note: 'Driver collected the parcel',
+    });
+    expect(result.events[3]).toMatchObject({
+      occurredAt: result.deliveredAt,
+      note: 'Signed at destination',
+    });
+    expect(result.shippedAt).toEqual(expect.any(String));
+    expect(result.deliveredAt).toEqual(expect.any(String));
+    expect(delivery.body).toMatchObject({
+      status: 'delivered',
+      codAmount: '640000',
+    });
+
+    await expect(
+      prisma.order.findUnique({
+        where: { id: f.order.id },
+        include: { orderStatusLogs: true },
+      }),
+    ).resolves.toMatchObject({
+      status: 'completed',
+      paymentStatus: 'unpaid',
+      orderStatusLogs: [{ status: 'completed', createdBy: f.actorId }],
+    });
+    await expect(
+      prisma.payment.count({ where: { orderId: f.order.id } }),
+    ).resolves.toBe(0);
+    await expect(
+      prisma.cashTransaction.count({ where: { storeId: f.storeId } }),
+    ).resolves.toBe(0);
+    await expect(
+      prisma.stockMovement.count({ where: { storeId: f.storeId } }),
+    ).resolves.toBe(0);
+  });
+
+  it('blocks dispatch after cancellation and tracks a returned parcel without changing stock', async () => {
+    const [pending, dispatched] = [await fixture(), await fixture()];
+    const create = (f: Awaited<ReturnType<typeof fixture>>) =>
+      api()
+        .post(`${f.orderPath}/shipments`)
+        .set(f.auth)
+        .send({ carrierId: f.carrierId, collectOnDelivery: false })
+        .expect(201);
+    const cancel = (f: Awaited<ReturnType<typeof fixture>>) =>
+      api()
+        .post(`${f.orderPath}/cancel`)
+        .set(f.auth)
+        .send({ reason: 'Customer cancelled', stockRecovered: false })
+        .expect(200);
+    const pendingResponse = await create(pending);
+    const pendingId = (pendingResponse.body as { id: string }).id;
+    await cancel(pending);
+    await updateShipment(pending, pendingId, 'picked_up').expect(409);
+    await updateShipment(pending, pendingId, 'failed').expect(200);
+
+    const dispatchedResponse = await create(dispatched);
+    const dispatchedId = (dispatchedResponse.body as { id: string }).id;
+    await updateShipment(dispatched, dispatchedId, 'picked_up').expect(200);
+    await updateShipment(dispatched, dispatchedId, 'in_transit').expect(200);
+    await cancel(dispatched);
+    await updateShipment(dispatched, dispatchedId, 'failed').expect(200);
+    const returned = await updateShipment(
+      dispatched,
+      dispatchedId,
+      'returned',
+      'Courier marked return',
+    ).expect(200);
+    expect(returned.body).toMatchObject({
+      status: 'returned',
+      deliveredAt: null,
+      events: [
+        { status: 'pending' },
+        { status: 'picked_up' },
+        { status: 'in_transit' },
+        { status: 'failed' },
+        { status: 'returned' },
+      ],
+    });
+    await expect(
+      database.prisma.order.findUnique({ where: { id: dispatched.order.id } }),
+    ).resolves.toMatchObject({
+      status: 'cancelled',
+      paymentStatus: 'unpaid',
+    });
+    await expect(
+      database.prisma.stockMovement.count({
+        where: { storeId: dispatched.storeId },
+      }),
     ).resolves.toBe(0);
   });
 });

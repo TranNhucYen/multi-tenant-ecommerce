@@ -12,11 +12,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { assertActiveStore } from '../stores/assert-active-store';
 import type { RecordOrderPaymentDto } from './dto/sales-finance.dto';
 import {
-  assertOrderLock,
   writeOrderPayment,
   writePaymentStatus,
   writeSalesInvoice,
 } from './order-finance';
+import { assertOrderLock } from './order-state';
 
 @Injectable()
 export class SalesFinanceService {

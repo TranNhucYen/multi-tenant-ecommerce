@@ -4,13 +4,18 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, type ShippingCarrier } from '../generated/prisma/client';
-import { assertOrderLock } from '../orders/order-finance';
+import {
+  Prisma,
+  type ShipmentStatu,
+  type ShippingCarrier,
+} from '../generated/prisma/client';
+import { assertOrderLock, writeOrderStatus } from '../orders/order-state';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertActiveStore } from '../stores/assert-active-store';
 import type {
   CreateShipmentDto,
   CreateShippingCarrierDto,
+  UpdateShipmentStatusDto,
   UpdateShippingCarrierDto,
 } from './dto/shipping.dto';
 import { SELF_DELIVERY_NAME } from './shipping.constants';
@@ -18,12 +23,21 @@ import { SELF_DELIVERY_NAME } from './shipping.constants';
 const shipmentInclude = {
   shippingCarriers: { select: { name: true, trackingUrlTemplate: true } },
   shipmentEvents: { orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }] },
-  orders: { select: { shippingFee: true } },
+  orders: { select: { shippingFee: true, status: true } },
 } satisfies Prisma.ShipmentInclude;
 
 type ShipmentDetail = Prisma.ShipmentGetPayload<{
   include: typeof shipmentInclude;
 }>;
+
+const shipmentTransitions: Record<ShipmentStatu, readonly ShipmentStatu[]> = {
+  pending: ['picked_up', 'failed'],
+  picked_up: ['in_transit', 'failed', 'returned'],
+  in_transit: ['delivered', 'failed', 'returned'],
+  failed: ['returned'],
+  returned: [],
+  delivered: [],
+};
 
 @Injectable()
 export class ShippingService {
@@ -178,6 +192,73 @@ export class ShippingService {
           },
           include: shipmentInclude,
         });
+        return toShipmentResponse(shipment);
+      },
+      { isolationLevel: 'ReadCommitted' },
+    );
+  }
+
+  async updateShipmentStatus(
+    storeId: bigint,
+    orderId: bigint,
+    shipmentId: bigint,
+    actorId: bigint,
+    { status, note }: UpdateShipmentStatusDto,
+  ) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await assertActiveStore(tx, storeId);
+        // Match the order lock used by cancellation and shipment creation.
+        await assertOrderLock(tx, storeId, orderId);
+        const [locked] = await tx.$queryRaw<{ id: bigint }[]>`
+          SELECT id FROM shipments
+          WHERE id = ${shipmentId} AND store_id = ${storeId} AND order_id = ${orderId}
+          FOR UPDATE
+        `;
+        if (!locked)
+          throw new NotFoundException('Shipment not found for this order');
+
+        const where = { id_storeId: { id: shipmentId, storeId } };
+        const current = await tx.shipment.findUniqueOrThrow({
+          where,
+          include: shipmentInclude,
+        });
+        if (current.status === status) return toShipmentResponse(current);
+        if (!shipmentTransitions[current.status].includes(status)) {
+          throw new ConflictException('Invalid shipment status transition');
+        }
+        const orderStatus = current.orders.status;
+        if (status === 'picked_up' && orderStatus === 'cancelled') {
+          throw new ConflictException('A cancelled order cannot be dispatched');
+        }
+
+        const occurredAt = new Date();
+        const shipment = await tx.shipment.update({
+          where,
+          data: {
+            status,
+            shippedAt:
+              status === 'picked_up'
+                ? (current.shippedAt ?? occurredAt)
+                : undefined,
+            deliveredAt: status === 'delivered' ? occurredAt : undefined,
+            updatedAt: occurredAt,
+            shipmentEvents: { create: { status, note, occurredAt } },
+          },
+          include: shipmentInclude,
+        });
+        if (
+          status === 'delivered' &&
+          (orderStatus === 'confirmed' || orderStatus === 'processing')
+        ) {
+          await writeOrderStatus(
+            tx,
+            { id: orderId, storeId },
+            actorId,
+            'completed',
+            `Shipment ${shipmentId} delivered`,
+          );
+        }
         return toShipmentResponse(shipment);
       },
       { isolationLevel: 'ReadCommitted' },
