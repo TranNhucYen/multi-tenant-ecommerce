@@ -7,6 +7,7 @@ import { LinksModule } from './links/links.module';
 import { AppService } from './app.service';
 import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
+import { CustomerAuthModule } from './customer-auth/customer-auth.module';
 import { StoresModule } from './stores/stores.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { InventoryModule } from './inventory/inventory.module';
@@ -22,6 +23,7 @@ import { PrismaExceptionFilter } from './prisma/prisma-exception.filter';
   imports: [
     LinksModule,
     AuthModule,
+    CustomerAuthModule,
     StoresModule,
     CatalogModule,
     InventoryModule,
@@ -31,7 +33,7 @@ import { PrismaExceptionFilter } from './prisma/prisma-exception.filter';
     PurchaseReturnsModule,
     PromotionsModule,
     OrdersModule,
-    ConfigModule.forRoot({ isGlobal: true })
+    ConfigModule.forRoot({ isGlobal: true }),
   ],
   controllers: [AppController],
   providers: [
@@ -39,4 +41,4 @@ import { PrismaExceptionFilter } from './prisma/prisma-exception.filter';
     { provide: APP_FILTER, useClass: PrismaExceptionFilter },
   ],
 })
-export class AppModule { }
+export class AppModule {}
