@@ -17,6 +17,7 @@ import { PurchaseInvoicesModule } from './purchase-invoices/purchase-invoices.mo
 import { PurchaseReturnsModule } from './purchase-returns/purchase-returns.module';
 import { PromotionsModule } from './promotions/promotions.module';
 import { OrdersModule } from './orders/orders.module';
+import { CashLedgerModule } from './cash-ledger/cash-ledger.module';
 import { PrismaExceptionFilter } from './prisma/prisma-exception.filter';
 
 @Module({
@@ -33,6 +34,7 @@ import { PrismaExceptionFilter } from './prisma/prisma-exception.filter';
     PurchaseReturnsModule,
     PromotionsModule,
     OrdersModule,
+    CashLedgerModule,
     ConfigModule.forRoot({ isGlobal: true }),
   ],
   controllers: [AppController],
