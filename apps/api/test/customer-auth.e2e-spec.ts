@@ -7,7 +7,7 @@ import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, expect, it } from '@jest/globals';
 import { ZodValidationPipe } from 'nestjs-zod';
 import request from 'supertest';
-import { CustomerAuthModule } from '../src/customer-auth/customer-auth.module';
+import { OrdersModule } from '../src/orders/orders.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 import {
   describeWithDatabase,
@@ -30,7 +30,7 @@ describeWithDatabase('Storefront customer accounts (PostgreSQL)', () => {
     database = await openTestDatabase();
     const module = await Test.createTestingModule({
       imports: [
-        CustomerAuthModule,
+        OrdersModule,
         ConfigModule.forRoot({
           isGlobal: true,
           ignoreEnvFile: true,
@@ -86,6 +86,32 @@ describeWithDatabase('Storefront customer accounts (PostgreSQL)', () => {
 
   function register(route: string, email: string, fullName = 'Customer') {
     return api().post(`${route}/register`).send({ email, fullName, password });
+  }
+
+  async function createSellingUnit(storeId: bigint) {
+    const { prisma } = database;
+    const category = await prisma.category.create({
+      data: { storeId, name: 'Groceries' },
+    });
+    const product = await prisma.product.create({
+      data: {
+        storeId,
+        categoryId: category.id,
+        name: 'Tea',
+        isPublished: true,
+      },
+    });
+    const variant = await prisma.productVariant.create({
+      data: { storeId, productId: product.id, name: 'Green tea', sku: 'TEA' },
+    });
+    const unit = await prisma.unit.create({ data: { storeId, name: 'Box' } });
+    const sellingUnit = await prisma.variantUnit.create({
+      data: { storeId, unitId: unit.id, variantId: variant.id, price: 50_000 },
+    });
+    await prisma.inventoryLevel.create({
+      data: { storeId, variantId: variant.id, quantity: 5 },
+    });
+    return { sellingUnit, product, variant };
   }
 
   it('registers directly, rejects duplicate email and signs in through custom and platform domains', async () => {
@@ -214,5 +240,119 @@ describeWithDatabase('Storefront customer accounts (PostgreSQL)', () => {
       .post(`${first.route}/login`)
       .send({ email, password })
       .expect(403);
+  });
+
+  it('merges cart quantities, reads current prices and availability, and removes the line', async () => {
+    const store = await createStore();
+    const { sellingUnit, product, variant } = await createSellingUnit(store.id);
+    const { body } = await register(store.route, 'cart@example.test').expect(
+      201,
+    );
+    const authorization = {
+      Authorization: `Bearer ${(body as Session).accessToken}`,
+    };
+    const route = `/storefront/${store.slug}/cart`;
+    const variantUnitId = sellingUnit.id.toString();
+    const add = (quantity: number) =>
+      api()
+        .post(`${route}/items`)
+        .set(authorization)
+        .send({ variantUnitId, quantity });
+
+    await api().get(route).set(authorization).expect(200, []);
+    const attempts = await Promise.all([add(1), add(2)]);
+    expect(attempts.map(({ status }) => status)).toEqual([201, 201]);
+    const cart = await api().get(route).set(authorization).expect(200);
+    expect(cart.body).toEqual([
+      expect.objectContaining({
+        variantUnitId,
+        quantity: 3,
+        unitPrice: '50000',
+        available: true,
+      }),
+    ]);
+
+    await add(3).expect(409);
+    await database.prisma.variantUnit.update({
+      where: { id: sellingUnit.id },
+      data: { price: 60_000 },
+    });
+    await database.prisma.inventoryLevel.update({
+      where: { variantId: variant.id },
+      data: { quantity: 2 },
+    });
+    const repriced = await api().get(route).set(authorization).expect(200);
+    expect(repriced.body).toEqual([
+      expect.objectContaining({
+        variantUnitId,
+        quantity: 3,
+        unitPrice: '60000',
+        available: false,
+      }),
+    ]);
+    await api()
+      .delete(`${route}/items/${variantUnitId}`)
+      .set(authorization)
+      .expect(204);
+    await api().get(route).set(authorization).expect(200, []);
+
+    await database.prisma.product.update({
+      where: { id: product.id },
+      data: { isPublished: false },
+    });
+    await add(1).expect(409);
+  });
+
+  it('keeps customer carts private within and across storefronts', async () => {
+    const [first, second] = [await createStore(), await createStore()];
+    const { sellingUnit } = await createSellingUnit(first.id);
+    const foreign = await createSellingUnit(second.id);
+    const ownResponse = await register(
+      first.route,
+      'owner@example.test',
+    ).expect(201);
+    const otherResponse = await register(
+      first.route,
+      'other@example.test',
+    ).expect(201);
+    const owner = ownResponse.body as Session;
+    const other = otherResponse.body as Session;
+    const cart = `/storefront/${first.slug}/cart`;
+    const variantUnitId = sellingUnit.id.toString();
+    const bearer = { type: 'bearer' } as const;
+
+    await api().get(cart).expect(401);
+    await api()
+      .post(`${cart}/items`)
+      .auth(owner.accessToken, bearer)
+      .send({ variantUnitId, quantity: 1 })
+      .expect(201);
+    await api().get(cart).auth(other.accessToken, bearer).expect(200, []);
+    await api()
+      .post(`${cart}/items`)
+      .auth(other.accessToken, bearer)
+      .send({ variantUnitId, quantity: 1, customerId: owner.customer.id })
+      .expect(400);
+    await api()
+      .delete(`${cart}/items/${variantUnitId}`)
+      .auth(other.accessToken, bearer)
+      .expect(204);
+    const original = await api()
+      .get(cart)
+      .auth(owner.accessToken, bearer)
+      .expect(200);
+    expect(original.body).toEqual([
+      expect.objectContaining({ variantUnitId, quantity: 1 }),
+    ]);
+
+    await api()
+      .get(`/storefront/${second.slug}/cart`)
+      .auth(owner.accessToken, bearer)
+      .expect(401);
+    await api()
+      .post(`${cart}/items`)
+      .auth(owner.accessToken, bearer)
+      .send({ variantUnitId: foreign.sellingUnit.id.toString(), quantity: 1 })
+      .expect(404);
   });
 });
