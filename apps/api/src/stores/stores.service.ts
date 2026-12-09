@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { isPrismaError, PrismaErrorCode } from '../prisma/prisma-error';
 import { PrismaService } from '../prisma/prisma.service';
+import { SELF_DELIVERY_NAME } from '../shipping/shipping.constants';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { PERMISSIONS } from '../authorization/permission-catalog';
 import { DEFAULT_ROLE_PRESETS } from '../authorization/role-presets';
@@ -41,6 +42,9 @@ export class StoresService {
 
         const settings = await transaction.storeSetting.create({
           data: { storeId: store.id },
+        });
+        await transaction.shippingCarrier.create({
+          data: { storeId: store.id, name: SELF_DELIVERY_NAME },
         });
         await transaction.category.create({
           data: {
