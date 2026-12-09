@@ -2,6 +2,36 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { positiveBigIntIdSchema } from '../../authorization/pipes/positive-bigint-id.pipe';
 import { moneySchema } from '../../common/money.validation';
+import { RETURN_INSPECTION_PREFIX } from '../shipping.constants';
+
+const shipmentNote = z.string().trim().min(1).max(2_000);
+const baseQuantity = z.number().int().min(0).max(2_147_483_647);
+
+export const returnInspectionSchema = z.strictObject({
+  note: shipmentNote,
+  items: z
+    .array(
+      z
+        .strictObject({
+          variantId: positiveBigIntIdSchema,
+          receivedBaseQuantity: baseQuantity,
+          sellableBaseQuantity: baseQuantity,
+        })
+        .refine(
+          (item) => item.sellableBaseQuantity <= item.receivedBaseQuantity,
+          {
+            message: 'Sellable quantity cannot exceed received quantity',
+            path: ['sellableBaseQuantity'],
+          },
+        ),
+    )
+    .max(100)
+    .refine(
+      (items) =>
+        new Set(items.map(({ variantId }) => variantId)).size === items.length,
+      'Each variant can appear only once',
+    ),
+});
 
 const carrierFields = z.strictObject({
   name: z.string().trim().min(1).max(150),
@@ -57,6 +87,15 @@ export class UpdateShipmentStatusDto extends createZodDto(
       'failed',
       'returned',
     ]),
-    note: z.string().trim().min(1).max(2_000).optional(),
+    note: shipmentNote
+      .refine(
+        (value) => !value.startsWith(RETURN_INSPECTION_PREFIX.trimEnd()),
+        'Status notes cannot use the return inspection format',
+      )
+      .optional(),
   }),
+) {}
+
+export class RecordShipmentReturnInspectionDto extends createZodDto(
+  returnInspectionSchema,
 ) {}

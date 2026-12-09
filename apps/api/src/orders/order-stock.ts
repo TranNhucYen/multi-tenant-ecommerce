@@ -76,6 +76,7 @@ export async function restoreOrderStock(
   tx: Prisma.TransactionClient,
   order: { id: bigint; storeId: bigint },
   actorId: bigint,
+  inspection?: { quantities: ReadonlyMap<bigint, number>; shipmentId: bigint },
 ) {
   const movements = await tx.stockMovement.findMany({
     where: {
@@ -86,16 +87,35 @@ export async function restoreOrderStock(
     },
     select: { variantId: true, quantityChange: true, type: true },
   });
-  const quantities = groupBaseQuantities(
-    movements.map((movement) => ({
-      variantId: movement.variantId,
-      baseQuantity: -movement.quantityChange,
-    })),
+  const sold = groupBaseQuantities(
+    movements
+      .filter(({ type }) => type === 'sale_out')
+      .map(({ variantId, quantityChange }) => ({
+        variantId,
+        baseQuantity: -quantityChange,
+      })),
   );
-  for (const [variantId, quantity] of quantities) {
-    if (quantity < 0)
+  const restored = groupBaseQuantities(
+    movements
+      .filter(({ type }) => type === 'order_cancel_in')
+      .map(({ variantId, quantityChange }) => ({
+        variantId,
+        baseQuantity: quantityChange,
+      })),
+  );
+  for (const [variantId, quantity] of restored) {
+    if (quantity < 0 || quantity > (sold.get(variantId) ?? 0)) {
       throw new ConflictException('Inventory movements require reconciliation');
-    if (quantity === 0) quantities.delete(variantId);
+    }
+  }
+
+  const quantities = new Map<bigint, number>();
+  for (const [variantId, quantitySold] of sold) {
+    const target = inspection
+      ? Math.min(quantitySold, inspection.quantities.get(variantId) ?? 0)
+      : quantitySold;
+    const remaining = target - (restored.get(variantId) ?? 0);
+    if (remaining > 0) quantities.set(variantId, remaining);
   }
   const levels = await lockStock(tx, order.storeId, [...quantities.keys()]);
   await writeMovements(
@@ -105,6 +125,9 @@ export async function restoreOrderStock(
     quantities,
     levels,
     'order_cancel_in',
+    inspection
+      ? `Inspected return for shipment ${inspection.shipmentId}`
+      : undefined,
   );
 }
 
@@ -115,6 +138,7 @@ async function writeMovements(
   quantities: Map<bigint, number>,
   levels: Map<bigint, number>,
   type: 'sale_out' | 'order_cancel_in',
+  note?: string,
 ) {
   for (const [variantId, quantity] of quantities) {
     const quantityChange = type === 'sale_out' ? -quantity : quantity;
@@ -136,6 +160,7 @@ async function writeMovements(
         quantityAfter,
         referenceType: 'order',
         referenceId: order.id,
+        note,
         createdBy: actorId,
       },
     });

@@ -9,15 +9,22 @@ import {
   type ShipmentStatu,
   type ShippingCarrier,
 } from '../generated/prisma/client';
+import { groupBaseQuantities } from '../orders/order-stock';
 import { assertOrderLock, writeOrderStatus } from '../orders/order-state';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertActiveStore } from '../stores/assert-active-store';
 import type {
   CreateShipmentDto,
   CreateShippingCarrierDto,
+  RecordShipmentReturnInspectionDto,
   UpdateShipmentStatusDto,
   UpdateShippingCarrierDto,
 } from './dto/shipping.dto';
+import {
+  isReturnInspectionNote,
+  readReturnInspection,
+  writeReturnInspectionNote,
+} from './shipment-return-inspection';
 import { SELF_DELIVERY_NAME } from './shipping.constants';
 
 const shipmentInclude = {
@@ -210,19 +217,8 @@ export class ShippingService {
         await assertActiveStore(tx, storeId);
         // Match the order lock used by cancellation and shipment creation.
         await assertOrderLock(tx, storeId, orderId);
-        const [locked] = await tx.$queryRaw<{ id: bigint }[]>`
-          SELECT id FROM shipments
-          WHERE id = ${shipmentId} AND store_id = ${storeId} AND order_id = ${orderId}
-          FOR UPDATE
-        `;
-        if (!locked)
-          throw new NotFoundException('Shipment not found for this order');
-
+        const current = await lockShipment(tx, storeId, orderId, shipmentId);
         const where = { id_storeId: { id: shipmentId, storeId } };
-        const current = await tx.shipment.findUniqueOrThrow({
-          where,
-          include: shipmentInclude,
-        });
         if (current.status === status) return toShipmentResponse(current);
         if (!shipmentTransitions[current.status].includes(status)) {
           throw new ConflictException('Invalid shipment status transition');
@@ -264,6 +260,100 @@ export class ShippingService {
       { isolationLevel: 'ReadCommitted' },
     );
   }
+
+  async recordReturnInspection(
+    storeId: bigint,
+    orderId: bigint,
+    shipmentId: bigint,
+    actorId: bigint,
+    data: RecordShipmentReturnInspectionDto,
+  ) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await assertActiveStore(tx, storeId);
+        await assertOrderLock(tx, storeId, orderId);
+        const shipment = await lockShipment(tx, storeId, orderId, shipmentId);
+        if (shipment.status !== 'failed' && shipment.status !== 'returned') {
+          throw new ConflictException(
+            'Only failed or returned shipments can be inspected',
+          );
+        }
+
+        const items = [...data.items].sort((first, second) =>
+          first.variantId.localeCompare(second.variantId),
+        );
+        const prior = shipment.shipmentEvents.find(({ note }) =>
+          isReturnInspectionNote(note),
+        );
+        if (prior) {
+          const recorded = readReturnInspection(prior.note);
+          if (
+            !recorded ||
+            prior.note !==
+              writeReturnInspectionNote({
+                note: data.note,
+                items,
+                checkedBy: recorded.checkedBy,
+              })
+          ) {
+            throw new ConflictException(
+              'A return inspection has already been recorded for this shipment',
+            );
+          }
+          return toShipmentResponse(shipment);
+        }
+
+        const orderItems = await tx.orderItem.findMany({
+          where: { storeId, orderId },
+          select: { variantId: true, baseQuantity: true },
+        });
+        const dispatched = groupBaseQuantities(orderItems);
+        for (const item of items) {
+          const expected = dispatched.get(BigInt(item.variantId));
+          if (expected === undefined || item.receivedBaseQuantity > expected) {
+            throw new BadRequestException(
+              'Received quantity must match a variant and cannot exceed its order quantity',
+            );
+          }
+        }
+
+        const note = writeReturnInspectionNote({
+          note: data.note,
+          items,
+          checkedBy: actorId.toString(),
+        });
+        return toShipmentResponse(
+          await tx.shipment.update({
+            where: { id_storeId: { id: shipmentId, storeId } },
+            data: {
+              updatedAt: new Date(),
+              shipmentEvents: { create: { status: shipment.status, note } },
+            },
+            include: shipmentInclude,
+          }),
+        );
+      },
+      { isolationLevel: 'ReadCommitted' },
+    );
+  }
+}
+
+async function lockShipment(
+  tx: Prisma.TransactionClient,
+  storeId: bigint,
+  orderId: bigint,
+  shipmentId: bigint,
+) {
+  const [locked] = await tx.$queryRaw<{ id: bigint }[]>`
+    SELECT id FROM shipments
+    WHERE id = ${shipmentId} AND store_id = ${storeId} AND order_id = ${orderId}
+    FOR UPDATE
+  `;
+  if (!locked) throw new NotFoundException('Shipment not found for this order');
+  return tx.shipment.findUniqueOrThrow({
+    where: { id_storeId: { id: shipmentId, storeId } },
+    include: shipmentInclude,
+  });
 }
 
 function assertSelfDeliveryTemplate(
@@ -292,6 +382,10 @@ function toShipmentResponse({
   shipmentEvents,
   ...shipment
 }: ShipmentDetail) {
+  const inspectionEvent = shipmentEvents.find(({ note }) =>
+    isReturnInspectionNote(note),
+  );
+  const inspection = readReturnInspection(inspectionEvent?.note ?? null);
   return {
     id: shipment.id.toString(),
     storeId: shipment.storeId.toString(),
@@ -308,11 +402,17 @@ function toShipmentResponse({
     deliveredAt: shipment.deliveredAt,
     createdAt: shipment.createdAt,
     updatedAt: shipment.updatedAt,
-    events: shipmentEvents.map(({ id, status, note, occurredAt }) => ({
-      id: id.toString(),
-      status,
-      note,
-      occurredAt,
-    })),
+    returnInspection:
+      inspection && inspectionEvent
+        ? { ...inspection, occurredAt: inspectionEvent.occurredAt }
+        : null,
+    events: shipmentEvents
+      .filter(({ note }) => !isReturnInspectionNote(note))
+      .map(({ id, status, note, occurredAt }) => ({
+        id: id.toString(),
+        status,
+        note,
+        occurredAt,
+      })),
   };
 }
