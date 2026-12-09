@@ -1,19 +1,7 @@
-import { NotFoundException } from '@nestjs/common';
 import type { Order, Prisma } from '../generated/prisma/client';
 import { assertActivePaymentMethod } from '../stores/assert-active-payment-method';
 
 type OrderReference = Pick<Order, 'id' | 'storeId' | 'totalAmount'>;
-
-export async function assertOrderLock(
-  tx: Prisma.TransactionClient,
-  storeId: bigint,
-  orderId: bigint,
-) {
-  const [order] = await tx.$queryRaw<{ id: bigint }[]>`
-    SELECT id FROM orders WHERE id = ${orderId} AND store_id = ${storeId} FOR UPDATE
-  `;
-  if (!order) throw new NotFoundException('Order not found in this store');
-}
 
 export async function writeOrderPayment(
   tx: Prisma.TransactionClient,

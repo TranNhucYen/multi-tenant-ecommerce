@@ -5,16 +5,20 @@ import {
   Param,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { RequirePermissions } from '../authorization/decorators/require-permissions.decorator';
 import { PermissionsGuard } from '../authorization/guards/permission.guard';
 import { ParsePositiveBigIntIdPipe } from '../authorization/pipes/positive-bigint-id.pipe';
 import {
   CreateShipmentDto,
   CreateShippingCarrierDto,
+  UpdateShipmentStatusDto,
   UpdateShippingCarrierDto,
 } from './dto/shipping.dto';
 import { ShippingService } from './shipping.service';
@@ -22,6 +26,7 @@ import { ShippingService } from './shipping.service';
 const storeIdPipe = new ParsePositiveBigIntIdPipe('storeId');
 const carrierIdPipe = new ParsePositiveBigIntIdPipe('carrierId');
 const orderIdPipe = new ParsePositiveBigIntIdPipe('orderId');
+const shipmentIdPipe = new ParsePositiveBigIntIdPipe('shipmentId');
 
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -67,5 +72,22 @@ export class ShippingController {
     @Body() data: CreateShipmentDto,
   ) {
     return this.shipping.createShipment(storeId, orderId, data);
+  }
+
+  @Patch('orders/:orderId/shipments/:shipmentId/status')
+  updateShipmentStatus(
+    @Param('storeId', storeIdPipe) storeId: bigint,
+    @Param('orderId', orderIdPipe) orderId: bigint,
+    @Param('shipmentId', shipmentIdPipe) shipmentId: bigint,
+    @Req() request: Request & { authUser: AuthenticatedUser },
+    @Body() data: UpdateShipmentStatusDto,
+  ) {
+    return this.shipping.updateShipmentStatus(
+      storeId,
+      orderId,
+      shipmentId,
+      request.authUser.id,
+      data,
+    );
   }
 }

@@ -41,11 +41,11 @@ import {
   restoreOrderStock,
 } from './order-stock';
 import {
-  assertOrderLock,
   writeOrderPayment,
   writePaymentStatus,
   writeSalesInvoice,
 } from './order-finance';
+import { assertOrderLock, writeOrderStatus } from './order-state';
 
 const detailInclude = {
   orderItems: { orderBy: { id: 'asc' } },
@@ -357,7 +357,7 @@ export class OrdersService {
           groupBaseQuantities(order.orderItems),
         );
       }
-      await writeStatus(tx, order, actorId, data.status, data.note);
+      await writeOrderStatus(tx, order, actorId, data.status, data.note);
       return toOrderDetail(await getOrder(tx, storeId, orderId));
     });
   }
@@ -404,7 +404,7 @@ export class OrdersService {
       if (order.status === 'cancelled') return toOrderDetail(order);
       if (order.status !== 'completed')
         await cancelOrderPromotions(tx, storeId, orderId);
-      await writeStatus(tx, order, actorId, 'cancelled', data.reason);
+      await writeOrderStatus(tx, order, actorId, 'cancelled', data.reason);
       return toOrderDetail(await getOrder(tx, storeId, orderId));
     });
   }
@@ -540,23 +540,6 @@ async function lockOrder(
 ) {
   await assertOrderLock(tx, storeId, orderId);
   return getOrder(tx, storeId, orderId);
-}
-
-async function writeStatus(
-  tx: Prisma.TransactionClient,
-  order: Order,
-  actorId: bigint,
-  status: OrderStatu,
-  note?: string,
-) {
-  await tx.order.update({
-    where: { id_storeId: { id: order.id, storeId: order.storeId } },
-    data: {
-      status,
-      updatedAt: new Date(),
-      orderStatusLogs: { create: { status, createdBy: actorId, note } },
-    },
-  });
 }
 
 async function recordPosPayments(

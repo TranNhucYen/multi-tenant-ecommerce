@@ -47,3 +47,16 @@ export class CreateShipmentDto extends createZodDto(
     note: z.string().trim().min(1).max(2_000).optional(),
   }),
 ) {}
+
+export class UpdateShipmentStatusDto extends createZodDto(
+  z.strictObject({
+    status: z.enum([
+      'picked_up',
+      'in_transit',
+      'delivered',
+      'failed',
+      'returned',
+    ]),
+    note: z.string().trim().min(1).max(2_000).optional(),
+  }),
+) {}
