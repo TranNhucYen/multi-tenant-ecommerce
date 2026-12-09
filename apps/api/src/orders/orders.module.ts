@@ -6,6 +6,8 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { CustomerAddressesService } from './customer-addresses.service';
 import { CartsController, OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
+import { SalesFinanceController } from './sales-finance.controller';
+import { SalesFinanceService } from './sales-finance.service';
 import { StorefrontAddressesController } from './storefront-addresses.controller';
 import { StorefrontCartController } from './storefront-cart.controller';
 
@@ -14,9 +16,10 @@ import { StorefrontCartController } from './storefront-cart.controller';
   controllers: [
     OrdersController,
     CartsController,
+    SalesFinanceController,
     StorefrontCartController,
     StorefrontAddressesController,
   ],
-  providers: [OrdersService, CustomerAddressesService],
+  providers: [OrdersService, CustomerAddressesService, SalesFinanceService],
 })
 export class OrdersModule {}

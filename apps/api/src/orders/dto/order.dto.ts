@@ -1,12 +1,10 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { positiveBigIntIdSchema as id } from '../../authorization/pipes/positive-bigint-id.pipe';
-
-const money = z.string().regex(/^(?:0|[1-9]\d{0,12})(?:\.\d{1,2})?$/);
-const positiveMoney = money.refine(
-  (value) => /[1-9]/.test(value),
-  'Amount must be positive',
-);
+import {
+  moneySchema as money,
+  positiveMoneySchema as positiveMoney,
+} from '../../common/money.validation';
 const note = z.string().trim().min(1).max(2000);
 const item = z.strictObject({
   variantUnitId: id,

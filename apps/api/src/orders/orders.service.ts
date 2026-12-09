@@ -40,6 +40,12 @@ import {
   lockStock,
   restoreOrderStock,
 } from './order-stock';
+import {
+  assertOrderLock,
+  writeOrderPayment,
+  writePaymentStatus,
+  writeSalesInvoice,
+} from './order-finance';
 
 const detailInclude = {
   orderItems: { orderBy: { id: 'asc' } },
@@ -312,11 +318,10 @@ export class OrdersService {
             input.data.payments,
           );
           if (input.data.issueInvoice)
-            await issuePosInvoice(
+            await writeSalesInvoice(
               tx,
               order,
-              settings.invoiceCodePrefix,
-              data.requestId,
+              `${settings.invoiceCodePrefix}-${data.requestId}`,
             );
         }
         if (cart?.cartId !== undefined) {
@@ -533,10 +538,7 @@ async function lockOrder(
   storeId: bigint,
   orderId: bigint,
 ) {
-  const [row] = await tx.$queryRaw<{ id: bigint }[]>`
-    SELECT id FROM orders WHERE id = ${orderId} AND store_id = ${storeId} FOR UPDATE
-  `;
-  if (!row) throw new NotFoundException('Order not found in this store');
+  await assertOrderLock(tx, storeId, orderId);
   return getOrder(tx, storeId, orderId);
 }
 
@@ -563,60 +565,21 @@ async function recordPosPayments(
   actorId: bigint,
   payments: CreatePosOrderDto['payments'],
 ) {
-  const { id: orderId, storeId, totalAmount } = order;
   const received = payments.reduce(
     (sum, payment) => sum.add(payment.amount),
     new Prisma.Decimal(0),
   );
-  if (received.gt(totalAmount))
+  if (received.gt(order.totalAmount))
     throw new BadRequestException('POS payments exceed the order total');
   for (const receipt of payments) {
-    const paymentMethodId = BigInt(receipt.paymentMethodId);
-    await assertActivePaymentMethod(tx, storeId, paymentMethodId);
-    const payment = await tx.payment.create({
-      data: { orderId, storeId, paymentMethodId, amount: receipt.amount },
-    });
-    await tx.cashTransaction.create({
-      data: {
-        storeId,
-        paymentMethodId,
-        type: 'receipt',
-        amount: payment.amount,
-        referenceType: 'order_payment',
-        referenceId: payment.id,
-        createdBy: actorId,
-      },
+    await writeOrderPayment(tx, order, actorId, {
+      paymentMethodId: BigInt(receipt.paymentMethodId),
+      amount: receipt.amount,
     });
   }
   if (received.gt(0)) {
-    await tx.order.update({
-      where: { id_storeId: { id: orderId, storeId } },
-      data: { paymentStatus: received.eq(totalAmount) ? 'paid' : 'partial' },
-    });
+    await writePaymentStatus(tx, order, received);
   }
-}
-
-async function issuePosInvoice(
-  tx: Prisma.TransactionClient,
-  order: Order,
-  prefix: string,
-  requestId: string,
-) {
-  const seller = await tx.store.findUniqueOrThrow({
-    where: { id: order.storeId },
-  });
-  await tx.salesInvoice.create({
-    data: {
-      storeId: order.storeId,
-      orderId: order.id,
-      code: `${prefix}-${requestId}`,
-      totalAmount: order.totalAmount,
-      sellerName: seller.name,
-      sellerAddress: seller.address,
-      sellerPhone: seller.phone,
-      sellerTaxCode: seller.taxCode,
-    },
-  });
 }
 
 function toOrderResponse(order: Order) {
