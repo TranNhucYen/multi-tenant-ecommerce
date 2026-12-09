@@ -16,6 +16,14 @@ import {
 
 const accessSecret = 'customer-e2e-access-key';
 const password = 'Example-test-password';
+const deliveryAddress = {
+  receiverName: 'Recipient',
+  receiverPhone: '0901234567',
+  province: 'Province',
+  district: 'District',
+  ward: 'Ward',
+  addressLine: '123 Main Street',
+};
 type Session = {
   accessToken: string;
   refreshToken: string;
@@ -78,6 +86,7 @@ describeWithDatabase('Storefront customer accounts (PostgreSQL)', () => {
     const store = await database.prisma.store.create({
       data: { name: slug, slug, ownerId: owner.id },
     });
+    await database.prisma.storeSetting.create({ data: { storeId: store.id } });
     const group = await database.prisma.customerGroup.create({
       data: { storeId: store.id, name: 'Default group', isDefault: true },
     });
@@ -354,5 +363,205 @@ describeWithDatabase('Storefront customer accounts (PostgreSQL)', () => {
       .auth(owner.accessToken, bearer)
       .send({ variantUnitId: foreign.sellingUnit.id.toString(), quantity: 1 })
       .expect(404);
+  });
+
+  it('checks out at current prices, snapshots the address and returns the same order on retry', async () => {
+    const { prisma } = database;
+    const store = await createStore();
+    const { sellingUnit, variant } = await createSellingUnit(store.id);
+    await prisma.storeSetting.update({
+      where: { storeId: store.id },
+      data: { deductStockAt: 'created' },
+    });
+    const role = await prisma.role.create({
+      data: { storeId: store.id, name: 'Owner' },
+    });
+    await prisma.storeMember.create({
+      data: { storeId: store.id, userId: store.ownerId, roleId: role.id },
+    });
+    const promotion = await prisma.promotion.create({
+      data: {
+        storeId: store.id,
+        createdBy: store.ownerId,
+        name: 'Coupon',
+        scope: 'order',
+        discountType: 'fixed_amount',
+        discountValue: 10_000,
+        startsAt: new Date(Date.now() - 60_000),
+        endsAt: new Date(Date.now() + 60_000),
+        status: 'active',
+      },
+    });
+    const coupon = await prisma.promotionCode.create({
+      data: { storeId: store.id, promotionId: promotion.id, code: 'SAVE' },
+    });
+    const { body } = await register(
+      store.route,
+      'checkout@example.test',
+    ).expect(201);
+    const session = body as Session;
+    const auth = { Authorization: `Bearer ${session.accessToken}` };
+    const route = `/storefront/${store.slug}`;
+    const addressResponse = await api()
+      .post(`${route}/addresses`)
+      .set(auth)
+      .send(deliveryAddress)
+      .expect(201);
+    const { id: addressId } = addressResponse.body as { id: string };
+    await api()
+      .get(`${route}/addresses`)
+      .set(auth)
+      .expect(200, [{ ...deliveryAddress, id: addressId, isDefault: false }]);
+    const line = { variantUnitId: sellingUnit.id.toString(), quantity: 2 };
+    await api().post(`${route}/cart/items`).set(auth).send(line).expect(201);
+    await prisma.variantUnit.update({
+      where: { id: sellingUnit.id },
+      data: { price: 60_000 },
+    });
+    await prisma.productVariant.update({
+      where: { id: variant.id },
+      data: { costPrice: 20_000 },
+    });
+
+    const data = { requestId: randomUUID(), addressId, codes: ['save'] };
+    const checkout = () =>
+      api().post(`${route}/cart/checkout`).set(auth).send(data);
+    const orderResponse = await checkout().expect(201);
+    expect(orderResponse.body).toMatchObject({
+      status: 'pending',
+      paymentStatus: 'unpaid',
+      subtotal: '120000',
+      discountAmount: '10000',
+      shippingFee: '0',
+      totalAmount: '110000',
+      receiverName: deliveryAddress.receiverName,
+      receiverPhone: deliveryAddress.receiverPhone,
+      shippingAddress: '123 Main Street, Ward, District, Province',
+      orderItems: [{ quantity: 2, unitPrice: '60000', lineTotal: '120000' }],
+    });
+    expect(orderResponse.body).not.toHaveProperty('promotionRedemptions');
+    const receipt = orderResponse.body as { id: string; orderItems: unknown[] };
+    expect(receipt.orderItems[0]).not.toHaveProperty('unitCost');
+    await api().get(`${route}/cart`).set(auth).expect(200, []);
+
+    await prisma.customerAddress.update({
+      where: { id: BigInt(addressId) },
+      data: { addressLine: 'New address' },
+    });
+    await api()
+      .post(`${route}/cart/items`)
+      .set(auth)
+      .send({ ...line, quantity: 1 })
+      .expect(201);
+    await checkout().expect(201, orderResponse.body as object);
+    const cartAfterRetry = await api()
+      .get(`${route}/cart`)
+      .set(auth)
+      .expect(200);
+    expect(cartAfterRetry.body).toEqual([
+      expect.objectContaining({ quantity: 1 }),
+    ]);
+    const persisted = await prisma.order.findUniqueOrThrow({
+      where: { id: BigInt(receipt.id) },
+      include: { orderItems: true, orderStatusLogs: true },
+    });
+    expect(persisted).toMatchObject({
+      channel: 'online',
+      customerId: BigInt(session.customer.id),
+      createdBy: null,
+      orderStatusLogs: [{ status: 'pending', createdBy: null }],
+    });
+    expect(persisted.orderItems[0]?.unitCost.toString()).toBe('20000');
+    await expect(
+      prisma.stockMovement.count({
+        where: { storeId: store.id, type: 'sale_out' },
+      }),
+    ).resolves.toBe(1);
+    await expect(
+      prisma.inventoryLevel.findUnique({ where: { variantId: variant.id } }),
+    ).resolves.toMatchObject({ quantity: 3 });
+    await expect(
+      prisma.promotionCode.findUnique({ where: { id: coupon.id } }),
+    ).resolves.toMatchObject({ usedCount: 1 });
+    await expect(
+      prisma.promotionRedemption.count({ where: { orderId: persisted.id } }),
+    ).resolves.toBe(1);
+    await expect(
+      prisma.order.count({ where: { storeId: store.id } }),
+    ).resolves.toBe(1);
+  });
+
+  it('rejects foreign addresses, client pricing and stale stock while preserving the cart', async () => {
+    const { prisma } = database;
+    const store = await createStore();
+    const { sellingUnit, variant } = await createSellingUnit(store.id);
+    const ownResponse = await register(
+      store.route,
+      'buyer@example.test',
+    ).expect(201);
+    const otherResponse = await register(
+      store.route,
+      'other-buyer@example.test',
+    ).expect(201);
+    const ownAuth = {
+      Authorization: `Bearer ${(ownResponse.body as Session).accessToken}`,
+    };
+    const otherAuth = {
+      Authorization: `Bearer ${(otherResponse.body as Session).accessToken}`,
+    };
+    const route = `/storefront/${store.slug}`;
+    const data = { requestId: randomUUID() };
+    const checkout = (extra = {}) =>
+      api()
+        .post(`${route}/cart/checkout`)
+        .set(ownAuth)
+        .send({ ...data, ...extra });
+
+    await checkout().expect(400);
+    const address = await api()
+      .post(`${route}/addresses`)
+      .set(otherAuth)
+      .send(deliveryAddress)
+      .expect(201);
+    const { id: addressId } = address.body as { id: string };
+    await api().get(`${route}/addresses`).set(ownAuth).expect(200, []);
+    await api()
+      .post(`${route}/cart/items`)
+      .set(ownAuth)
+      .send({ variantUnitId: sellingUnit.id.toString(), quantity: 2 })
+      .expect(201);
+    await checkout({ addressId }).expect(404);
+    await checkout({ shippingFee: '100' }).expect(400);
+    await checkout({
+      customerId: (otherResponse.body as Session).customer.id,
+    }).expect(400);
+
+    await prisma.inventoryLevel.update({
+      where: { variantId: variant.id },
+      data: { quantity: 1 },
+    });
+    await checkout().expect(409);
+    const cart = await api().get(`${route}/cart`).set(ownAuth).expect(200);
+    expect(cart.body).toEqual([
+      expect.objectContaining({ quantity: 2, available: false }),
+    ]);
+    await expect(
+      prisma.order.count({ where: { storeId: store.id } }),
+    ).resolves.toBe(0);
+
+    await prisma.inventoryLevel.update({
+      where: { variantId: variant.id },
+      data: { quantity: 2 },
+    });
+    await checkout().expect(201);
+    await api().get(`${route}/cart`).set(ownAuth).expect(200, []);
+    await expect(
+      prisma.inventoryLevel.findUnique({ where: { variantId: variant.id } }),
+    ).resolves.toMatchObject({ quantity: 2 });
+    await expect(
+      prisma.stockMovement.count({
+        where: { storeId: store.id, type: 'sale_out' },
+      }),
+    ).resolves.toBe(0);
   });
 });
