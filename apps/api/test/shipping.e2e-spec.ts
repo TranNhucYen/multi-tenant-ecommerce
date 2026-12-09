@@ -111,6 +111,7 @@ describeWithDatabase('Manual shipments (PostgreSQL)', () => {
       storeId,
       actorId,
       order,
+      variantId: shoppers[0].variantId,
       carrierId: carrier.id.toString(),
       auth: authentication(actorId),
       orderPath: `/stores/${storeId}/orders/${order.id}`,
@@ -127,6 +128,49 @@ describeWithDatabase('Manual shipments (PostgreSQL)', () => {
       .patch(`${orderPath}/shipments/${shipmentId}/status`)
       .set(auth)
       .send({ status, note });
+  }
+
+  async function recordDispatchedStock({
+    storeId,
+    order,
+    variantId,
+    actorId,
+  }: Awaited<ReturnType<typeof fixture>>) {
+    await database.prisma.$transaction(async (tx) => {
+      await tx.orderItem.create({
+        data: {
+          storeId,
+          orderId: order.id,
+          variantId,
+          productName: 'Tea',
+          variantName: 'First',
+          sku: 'First',
+          unitName: 'Box',
+          quantity: 1,
+          conversionRate: 5,
+          baseQuantity: 5,
+          unitPrice: 610_000,
+          unitCost: 400_000,
+          lineTotal: 610_000,
+        },
+      });
+      const level = await tx.inventoryLevel.update({
+        where: { variantId },
+        data: { quantity: { decrement: 5 } },
+      });
+      await tx.stockMovement.create({
+        data: {
+          storeId,
+          variantId,
+          type: 'sale_out',
+          quantityChange: -5,
+          quantityAfter: level.quantity,
+          referenceType: 'order',
+          referenceId: order.id,
+          createdBy: actorId,
+        },
+      });
+    });
   }
 
   it('creates a default self-delivery carrier and lets staff manage carrier settings', async () => {
@@ -441,6 +485,146 @@ describeWithDatabase('Manual shipments (PostgreSQL)', () => {
     await expect(
       database.prisma.stockMovement.count({
         where: { storeId: dispatched.storeId },
+      }),
+    ).resolves.toBe(0);
+  });
+
+  it('uses only the latest shipment inspection when restocking and restores the sellable quantity once', async () => {
+    const f = await fixture();
+    const { prisma } = database;
+    await recordDispatchedStock(f);
+    const path = `${f.orderPath}/shipments`;
+    const create = () =>
+      api()
+        .post(path)
+        .set(f.auth)
+        .send({ carrierId: f.carrierId, collectOnDelivery: false })
+        .expect(201);
+    const inspect = (shipmentId: string, received: number, sellable: number) =>
+      api()
+        .post(`${path}/${shipmentId}/return-inspection`)
+        .set(f.auth)
+        .send({
+          note: 'Warehouse inspection',
+          items: [
+            {
+              variantId: f.variantId.toString(),
+              receivedBaseQuantity: received,
+              sellableBaseQuantity: sellable,
+            },
+          ],
+        });
+    const cancel = (stockRecovered: boolean) =>
+      api()
+        .post(`${f.orderPath}/cancel`)
+        .set(f.auth)
+        .send({ reason: 'Customer cancelled the replacement', stockRecovered });
+
+    const first = await create();
+    const firstId = (first.body as { id: string }).id;
+    await updateShipment(f, firstId, 'picked_up').expect(200);
+    await updateShipment(f, firstId, 'failed').expect(200);
+    await inspect(firstId, 5, 5).expect(201);
+
+    const replacement = await create();
+    const replacementId = (replacement.body as { id: string }).id;
+    await updateShipment(f, replacementId, 'picked_up').expect(200);
+    await updateShipment(f, replacementId, 'in_transit').expect(200);
+    await cancel(true).expect(409);
+    await updateShipment(
+      f,
+      replacementId,
+      'returned',
+      'Return inspection v1: {}',
+    ).expect(400);
+    await updateShipment(f, replacementId, 'returned').expect(200);
+    await cancel(true).expect(409);
+    const unusedBooking = await create();
+    const unusedBookingId = (unusedBooking.body as { id: string }).id;
+    await cancel(false).expect(200);
+    await updateShipment(f, unusedBookingId, 'failed').expect(200);
+
+    await inspect(replacementId, 6, 3).expect(400);
+    await inspect(replacementId, 3, 4).expect(400);
+    const report = await inspect(replacementId, 4, 3).expect(201);
+    expect(report.body).toMatchObject({
+      returnInspection: {
+        checkedBy: f.actorId.toString(),
+        note: 'Warehouse inspection',
+        items: [
+          {
+            variantId: f.variantId.toString(),
+            receivedBaseQuantity: 4,
+            sellableBaseQuantity: 3,
+          },
+        ],
+      },
+    });
+    await inspect(replacementId, 4, 3).expect(201, report.body as object);
+    await inspect(replacementId, 4, 2).expect(409);
+    await expect(
+      prisma.inventoryLevel.findUnique({ where: { variantId: f.variantId } }),
+    ).resolves.toMatchObject({ quantity: 5 });
+
+    const recoveries = await Promise.all([cancel(true), cancel(true)]);
+    expect(recoveries.map(({ status }) => status)).toEqual([200, 200]);
+    await expect(
+      prisma.inventoryLevel.findUnique({ where: { variantId: f.variantId } }),
+    ).resolves.toMatchObject({ quantity: 8 });
+    await expect(
+      prisma.stockMovement.findMany({
+        where: {
+          storeId: f.storeId,
+          referenceType: 'order',
+          referenceId: f.order.id,
+        },
+        orderBy: { id: 'asc' },
+      }),
+    ).resolves.toMatchObject([
+      { type: 'sale_out', quantityChange: -5 },
+      {
+        type: 'order_cancel_in',
+        quantityChange: 3,
+        note: `Inspected return for shipment ${replacementId}`,
+      },
+    ]);
+    await expect(
+      prisma.orderStatusLog.count({
+        where: { orderId: f.order.id, status: 'cancelled' },
+      }),
+    ).resolves.toBe(1);
+  });
+
+  it('keeps stock unchanged when the inspection confirms no goods were recovered', async () => {
+    const f = await fixture();
+    await recordDispatchedStock(f);
+    const path = `${f.orderPath}/shipments`;
+    const shipment = await api()
+      .post(path)
+      .set(f.auth)
+      .send({ carrierId: f.carrierId, collectOnDelivery: false })
+      .expect(201);
+    const { id } = shipment.body as { id: string };
+    await updateShipment(f, id, 'picked_up').expect(200);
+    await updateShipment(f, id, 'failed').expect(200);
+    await api()
+      .post(`${path}/${id}/return-inspection`)
+      .set(f.auth)
+      .send({ note: 'Courier loss report 45', items: [] })
+      .expect(201);
+    await api()
+      .post(`${f.orderPath}/cancel`)
+      .set(f.auth)
+      .send({ reason: 'Parcel lost', stockRecovered: true })
+      .expect(200);
+    await expect(
+      database.prisma.inventoryLevel.findUnique({
+        where: { variantId: f.variantId },
+      }),
+    ).resolves.toMatchObject({ quantity: 5 });
+    await expect(
+      database.prisma.stockMovement.count({
+        where: { storeId: f.storeId, type: 'order_cancel_in' },
       }),
     ).resolves.toBe(0);
   });

@@ -18,6 +18,7 @@ import { ParsePositiveBigIntIdPipe } from '../authorization/pipes/positive-bigin
 import {
   CreateShipmentDto,
   CreateShippingCarrierDto,
+  RecordShipmentReturnInspectionDto,
   UpdateShipmentStatusDto,
   UpdateShippingCarrierDto,
 } from './dto/shipping.dto';
@@ -83,6 +84,23 @@ export class ShippingController {
     @Body() data: UpdateShipmentStatusDto,
   ) {
     return this.shipping.updateShipmentStatus(
+      storeId,
+      orderId,
+      shipmentId,
+      request.authUser.id,
+      data,
+    );
+  }
+
+  @Post('orders/:orderId/shipments/:shipmentId/return-inspection')
+  recordReturnInspection(
+    @Param('storeId', storeIdPipe) storeId: bigint,
+    @Param('orderId', orderIdPipe) orderId: bigint,
+    @Param('shipmentId', shipmentIdPipe) shipmentId: bigint,
+    @Req() request: Request & { authUser: AuthenticatedUser },
+    @Body() data: RecordShipmentReturnInspectionDto,
+  ) {
+    return this.shipping.recordReturnInspection(
       storeId,
       orderId,
       shipmentId,

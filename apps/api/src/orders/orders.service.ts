@@ -10,6 +10,8 @@ import {
   type OrderStatu,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { readReturnInspection } from '../shipping/shipment-return-inspection';
+import { RETURN_INSPECTION_PREFIX } from '../shipping/shipping.constants';
 import { assertActivePaymentMethod } from '../stores/assert-active-payment-method';
 import { assertActiveStore } from '../stores/assert-active-store';
 import type {
@@ -380,27 +382,71 @@ export class OrdersService {
       }
       const shipments = await tx.shipment.findMany({
         where: { storeId, orderId },
-        select: { status: true },
+        orderBy: { id: 'desc' },
+        select: {
+          id: true,
+          status: true,
+          shippedAt: true,
+          shipmentEvents: {
+            where: { status: { in: ['pending', 'picked_up', 'in_transit'] } },
+            select: { status: true },
+          },
+        },
       });
       if (shipments.some(({ status }) => status === 'delivered')) {
         throw new ConflictException(
           'Delivered orders must use the sales return workflow',
         );
       }
-      if (
-        data.stockRecovered &&
-        shipments.some(
-          ({ status }) =>
-            status === 'picked_up' ||
-            status === 'in_transit' ||
-            status === 'failed',
-        )
-      ) {
-        throw new ConflictException(
-          'Confirm the shipment has returned before restoring stock',
+      if (data.stockRecovered) {
+        const latestAttempt = shipments.find(
+          ({ status, shippedAt, shipmentEvents }) => {
+            if (status === 'pending') return false;
+            // Ignore a failed booking if its history shows the parcel was never picked up.
+            return (
+              status !== 'failed' ||
+              shippedAt !== null ||
+              shipmentEvents.length === 0 ||
+              shipmentEvents.some((event) => event.status !== 'pending')
+            );
+          },
         );
+        if (!latestAttempt) {
+          await restoreOrderStock(tx, order, actorId);
+        } else {
+          if (
+            latestAttempt.status !== 'failed' &&
+            latestAttempt.status !== 'returned'
+          ) {
+            throw new ConflictException(
+              'Confirm the shipment has returned before restoring stock',
+            );
+          }
+          const event = await tx.shipmentEvent.findFirst({
+            where: {
+              storeId,
+              shipmentId: latestAttempt.id,
+              note: { startsWith: RETURN_INSPECTION_PREFIX },
+            },
+            orderBy: { id: 'desc' },
+            select: { note: true },
+          });
+          const inspection = readReturnInspection(event?.note ?? null);
+          if (!inspection)
+            throw new ConflictException(
+              'Record the latest shipment return inspection before restoring stock',
+            );
+          await restoreOrderStock(tx, order, actorId, {
+            shipmentId: latestAttempt.id,
+            quantities: new Map(
+              inspection.items.map(({ variantId, sellableBaseQuantity }) => [
+                BigInt(variantId),
+                sellableBaseQuantity,
+              ]),
+            ),
+          });
+        }
       }
-      if (data.stockRecovered) await restoreOrderStock(tx, order, actorId);
       if (order.status === 'cancelled') return toOrderDetail(order);
       if (order.status !== 'completed')
         await cancelOrderPromotions(tx, storeId, orderId);
