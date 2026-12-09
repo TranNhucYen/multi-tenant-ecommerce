@@ -15,7 +15,7 @@ import {
   CustomerAccessGuard,
   type CustomerRequest,
 } from '../customer-auth/customer-access.guard';
-import { AddCartItemDto } from './dto/order.dto';
+import { AddCartItemDto, StorefrontCheckoutDto } from './dto/order.dto';
 import { OrdersService } from './orders.service';
 
 @ApiBearerAuth()
@@ -53,5 +53,44 @@ export class StorefrontCartController {
       BigInt(customerAuth.id),
       variantUnitId,
     );
+  }
+
+  @Post('checkout')
+  async checkout(
+    @Req() { customerAuth }: CustomerRequest,
+    @Body() data: StorefrontCheckoutDto,
+  ) {
+    const order = await this.orders.create(BigInt(customerAuth.storeId), {
+      channel: 'online',
+      customerId: BigInt(customerAuth.id),
+      actorId: null,
+      data: { ...data, shippingFee: '0' },
+    });
+
+    return {
+      id: order.id,
+      code: order.code,
+      status: order.status,
+      paymentStatus: order.paymentStatus,
+      subtotal: order.subtotal,
+      discountAmount: order.discountAmount,
+      shippingFee: order.shippingFee,
+      totalAmount: order.totalAmount,
+      receiverName: order.receiverName,
+      receiverPhone: order.receiverPhone,
+      shippingAddress: order.shippingAddress,
+      note: order.note,
+      createdAt: order.createdAt,
+      orderItems: order.orderItems.map((item) => ({
+        id: item.id,
+        productName: item.productName,
+        variantName: item.variantName,
+        unitName: item.unitName,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        discountAmount: item.discountAmount,
+        lineTotal: item.lineTotal,
+      })),
+    };
   }
 }

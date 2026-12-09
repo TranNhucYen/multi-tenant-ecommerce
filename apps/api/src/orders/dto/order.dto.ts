@@ -37,17 +37,24 @@ const checkout = {
     .max(20)
     .default([]),
   addressId: id.optional(),
-  shippingFee: money.default('0'),
   note: note.optional(),
 };
 
+const staffCheckout = { ...checkout, shippingFee: money.default('0') };
+
 export class AddCartItemDto extends createZodDto(item) {}
 
-export class CheckoutCartDto extends createZodDto(z.strictObject(checkout)) {}
+export class CheckoutCartDto extends createZodDto(
+  z.strictObject(staffCheckout),
+) {}
+
+export class StorefrontCheckoutDto extends createZodDto(
+  z.strictObject(checkout),
+) {}
 
 export class CreateManualOrderDto extends createZodDto(
   z.strictObject({
-    ...checkout,
+    ...staffCheckout,
     customerId: id,
     items,
     completed: z.boolean().default(false),
@@ -56,7 +63,7 @@ export class CreateManualOrderDto extends createZodDto(
 
 export class CreatePosOrderDto extends createZodDto(
   z.strictObject({
-    ...checkout,
+    ...staffCheckout,
     customerId: id.optional(),
     items,
     payments: z
