@@ -6,17 +6,31 @@ import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { RequirePermissions } from '../authorization/decorators/require-permissions.decorator';
 import { PermissionsGuard } from '../authorization/guards/permission.guard';
 import { ParsePositiveBigIntIdPipe } from '../authorization/pipes/positive-bigint-id.pipe';
+import { DamagedStockDto } from './dto/damaged-stock.dto';
+import { LowStockQueryDto } from './dto/low-stock-query.dto';
 import { OpeningStockDto } from './dto/opening-stock.dto';
 import { StockMovementsQueryDto } from './dto/stock-movements-query.dto';
 import { InventoryService } from './inventory.service';
 
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, PermissionsGuard)
-@Controller('stores/:storeId/inventory/:variantId')
+@Controller('stores/:storeId/inventory')
 export class InventoryController {
   constructor(private readonly inventoryService: InventoryService) {}
 
-  @Get()
+  @Get('low-stock')
+  @RequirePermissions('inventory:view')
+  listLowStock(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Query() { beforeVariantId }: LowStockQueryDto,
+  ) {
+    return this.inventoryService.listLowStock(
+      storeId,
+      beforeVariantId === undefined ? undefined : BigInt(beforeVariantId),
+    );
+  }
+
+  @Get(':variantId')
   @RequirePermissions('inventory:view')
   getLevel(
     @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
@@ -25,7 +39,7 @@ export class InventoryController {
     return this.inventoryService.getLevel(storeId, variantId);
   }
 
-  @Get('movements')
+  @Get(':variantId/movements')
   @RequirePermissions('inventory:view')
   listMovements(
     @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
@@ -36,7 +50,7 @@ export class InventoryController {
     return this.inventoryService.listMovements(storeId, variantId, beforeId);
   }
 
-  @Post('opening-stock')
+  @Post(':variantId/opening-stock')
   @RequirePermissions('inventory:adjust')
   recordOpeningStock(
     @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
@@ -45,5 +59,22 @@ export class InventoryController {
     @Body() data: OpeningStockDto,
   ) {
     return this.inventoryService.recordOpeningStock(storeId, variantId, request.authUser.id, data);
+  }
+
+  @Post(':variantId/damaged-stock')
+  @RequirePermissions('inventory:adjust')
+  recordDamagedStock(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Param('variantId', new ParsePositiveBigIntIdPipe('variantId'))
+    variantId: bigint,
+    @Req() request: Request & { authUser: AuthenticatedUser },
+    @Body() data: DamagedStockDto,
+  ) {
+    return this.inventoryService.recordDamagedStock(
+      storeId,
+      variantId,
+      request.authUser.id,
+      data,
+    );
   }
 }
