@@ -1,7 +1,8 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
-import { Prisma } from '../generated/prisma/client';
+import { ConflictException } from '@nestjs/common';
+import type { Prisma } from '../generated/prisma/client';
+import { lockStock, maxStock, readStockTime } from '../inventory/stock-lock';
 
-export const maxStock = 2_147_483_647;
+export { lockStock } from '../inventory/stock-lock';
 
 export function groupBaseQuantities(
   items: readonly { variantId: bigint; baseQuantity: number }[],
@@ -17,22 +18,6 @@ export function groupBaseQuantities(
     quantities.set(variantId, quantity);
   }
   return quantities;
-}
-
-export async function lockStock(
-  tx: Prisma.TransactionClient,
-  storeId: bigint,
-  ids: bigint[],
-) {
-  if (ids.length === 0) return new Map<bigint, number>();
-  const levels = await tx.$queryRaw<{ variant_id: bigint; quantity: number }[]>`
-    SELECT variant_id, quantity FROM inventory_levels
-    WHERE store_id = ${storeId} AND variant_id IN (${Prisma.join(ids)})
-    ORDER BY variant_id FOR UPDATE
-  `;
-  if (levels.length !== ids.length)
-    throw new NotFoundException('Inventory level not found in this store');
-  return new Map(levels.map((level) => [level.variant_id, level.quantity]));
 }
 
 export function assertStock(
@@ -140,6 +125,8 @@ async function writeMovements(
   type: 'sale_out' | 'order_cancel_in',
   note?: string,
 ) {
+  if (!quantities.size) return;
+  const createdAt = await readStockTime(tx);
   for (const [variantId, quantity] of quantities) {
     const quantityChange = type === 'sale_out' ? -quantity : quantity;
     const quantityAfter = levels.get(variantId)! + quantityChange;
@@ -162,6 +149,7 @@ async function writeMovements(
         referenceId: order.id,
         note,
         createdBy: actorId,
+        createdAt,
       },
     });
   }

@@ -10,11 +10,8 @@ import {
   type PaymentStatu,
 } from '../generated/prisma/client';
 import { assertOrderLock } from '../orders/order-state';
-import {
-  groupBaseQuantities,
-  lockStock,
-  maxStock,
-} from '../orders/order-stock';
+import { groupBaseQuantities } from '../orders/order-stock';
+import { lockStock, maxStock, readStockTime } from '../inventory/stock-lock';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertActivePaymentMethod } from '../stores/assert-active-payment-method';
 import { lockStoreStatus } from '../stores/assert-active-store';
@@ -538,6 +535,8 @@ async function restockItems(
       })),
   );
   const levels = await lockStock(tx, storeId, [...quantities.keys()]);
+  if (!quantities.size) return;
+  const createdAt = await readStockTime(tx);
   for (const [variantId, quantity] of quantities) {
     const quantityAfter = levels.get(variantId)! + quantity;
     if (quantityAfter > maxStock)
@@ -555,6 +554,7 @@ async function restockItems(
         quantityChange: quantity,
         quantityAfter,
         type: 'sales_return_in',
+        createdAt,
         referenceType: 'sales_return',
         referenceId: returnId,
         createdBy: actorId,

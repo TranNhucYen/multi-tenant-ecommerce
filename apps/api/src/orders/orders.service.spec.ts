@@ -64,7 +64,7 @@ function setup(status = 'pending', alreadyDeducted = false) {
       .fn<(...args: unknown[]) => Promise<unknown[]>>()
       .mockResolvedValueOnce([{ status: 'active' }])
       .mockResolvedValueOnce([{ id: 2n }])
-      .mockResolvedValue([{ variant_id: 7n, quantity: 14 }]),
+      .mockResolvedValue([{ variant_id: 7n, quantity: 14, at: new Date(0) }]),
     order: {
       findUnique: jest.fn().mockImplementation(() => order),
       update: jest
