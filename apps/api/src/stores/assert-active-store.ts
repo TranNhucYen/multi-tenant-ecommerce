@@ -22,3 +22,14 @@ export async function assertActiveStore(
 ) {
   assertActiveStoreStatus(await lockStoreStatus(tx, storeId));
 }
+
+export async function lockActiveStoreForUpdate(
+  tx: Prisma.TransactionClient,
+  storeId: bigint,
+) {
+  const [store] = await tx.$queryRaw<{ status: StoreStatu }[]>`
+    SELECT status::text FROM stores WHERE id = ${storeId} FOR UPDATE
+  `;
+  if (!store) throw new NotFoundException('Store not found');
+  assertActiveStoreStatus(store.status);
+}

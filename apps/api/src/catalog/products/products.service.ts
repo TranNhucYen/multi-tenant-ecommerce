@@ -18,6 +18,19 @@ import { CreateProductDto } from './dto/create-product.dto';
 export class ProductsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async setPublication(storeId: bigint, productId: bigint, isPublished: boolean) {
+    return this.prisma.$transaction(async (tx) => {
+      await assertActiveStore(tx, storeId);
+      const [product] = await tx.product.updateManyAndReturn({
+        where: { id: productId, storeId },
+        data: { isPublished },
+        select: { id: true, isPublished: true },
+      });
+      if (!product) throw new NotFoundException('Product not found in this store');
+      return { id: product.id.toString(), isPublished: product.isPublished };
+    });
+  }
+
   async list(storeId: bigint): Promise<ProductResponse[]> {
     const products = await this.prisma.product.findMany({
       where: { storeId },

@@ -16,3 +16,7 @@ export const storeSlugSchema = z
 export function isValidHostname(hostname: string): boolean {
   return hostname.length <= 253 && hostnamePattern.test(hostname);
 }
+
+export function normalizeHostname(hostname: string): string {
+  return hostname.trim().toLowerCase().replace(/\.$/, '');
+}

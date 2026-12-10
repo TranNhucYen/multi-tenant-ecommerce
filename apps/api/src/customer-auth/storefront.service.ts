@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { assertActiveStoreStatus } from '../stores/assert-active-store';
 import {
   isValidHostname,
+  normalizeHostname,
   storeSlugSchema,
 } from '../stores/storefront.validation';
 
@@ -15,18 +16,18 @@ export class StorefrontService {
   ) {}
 
   async resolve(identifier: string) {
-    const store = await this.findStorefront(identifier);
+    const store = await this.resolvePublic(identifier);
     assertActiveStoreStatus(store.status);
     return store;
   }
 
   async getPublicStatus(identifier: string) {
-    const { name, slug, status } = await this.findStorefront(identifier);
+    const { name, slug, status } = await this.resolvePublic(identifier);
     return { name, slug, status, acceptsOrders: status === 'active' };
   }
 
-  private async findStorefront(identifier: string) {
-    const hostname = identifier.trim().toLowerCase().replace(/\.$/, '');
+  async resolvePublic(identifier: string) {
+    const hostname = normalizeHostname(identifier);
     const isDomain = hostname.includes('.');
     const isValidIdentifier = isDomain
       ? isValidHostname(hostname)
@@ -51,11 +52,9 @@ export class StorefrontService {
           select,
         });
       } else {
-        const base = this.config
-          .get<string>('STOREFRONT_BASE_DOMAIN')
-          ?.trim()
-          .toLowerCase()
-          .replace(/\.$/, '');
+        const base = normalizeHostname(
+          this.config.get<string>('STOREFRONT_BASE_DOMAIN') ?? '',
+        );
         if (base && hostname.endsWith(`.${base}`)) {
           const slug = hostname.slice(0, -(base.length + 1));
           if (storeSlugSchema.safeParse(slug).success) {
