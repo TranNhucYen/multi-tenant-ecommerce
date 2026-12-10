@@ -202,7 +202,8 @@ describe('PurchaseOrdersService', () => {
     tx.$queryRaw
       .mockResolvedValueOnce([{ id: 20n, code: 'PO-001', status: 'ordered' }])
       .mockResolvedValueOnce([{ quantity: 10 }])
-      .mockResolvedValueOnce([{ cost_price: new Prisma.Decimal(10) }]);
+      .mockResolvedValueOnce([{ cost_price: new Prisma.Decimal(10) }])
+      .mockResolvedValueOnce([{ at: new Date(0) }]);
     findPurchaseOrder.mockResolvedValueOnce({
       ...order,
       status: 'ordered',
@@ -246,7 +247,8 @@ describe('PurchaseOrdersService', () => {
     tx.$queryRaw
       .mockResolvedValueOnce([{ id: 20n, code: 'PO-001', status: 'ordered' }])
       .mockResolvedValueOnce([{ quantity: 10 }])
-      .mockResolvedValueOnce([{ cost_price: new Prisma.Decimal(10) }]);
+      .mockResolvedValueOnce([{ cost_price: new Prisma.Decimal(10) }])
+      .mockResolvedValueOnce([{ at: new Date(0) }]);
 
     await service.receive(2n, 20n, 7n, {
       items: [{ variantId: '9', quantity: 2 }],

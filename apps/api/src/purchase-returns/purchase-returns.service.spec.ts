@@ -80,6 +80,10 @@ describe('PurchaseReturnsService', () => {
 
   it('deducts base units and records the resulting stock balance', async () => {
     const { service, tx } = setup();
+    tx.$queryRaw.mockReset()
+      .mockResolvedValueOnce([{ status: 'active' }])
+      .mockResolvedValueOnce([{ status: 'draft' }])
+      .mockResolvedValueOnce([{ at: new Date(0) }]);
     await expect(service.complete(1n, 2n, 8n)).resolves.toMatchObject({ status: 'completed' });
     expect(tx.purchaseReturnItem.findMany).toHaveBeenCalledWith({
       where: { storeId: 1n, purchaseReturnId: 2n }, orderBy: { variantId: 'asc' },

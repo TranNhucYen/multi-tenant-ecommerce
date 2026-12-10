@@ -7,6 +7,7 @@ import {
 import { Prisma } from '../generated/prisma/client';
 import { parsePositiveBigIntId } from '../authorization/pipes/positive-bigint-id.pipe';
 import { PrismaService } from '../prisma/prisma.service';
+import { readStockTime } from '../inventory/stock-lock';
 import { assertActiveStore, lockStoreStatus } from '../stores/assert-active-store';
 import type { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto';
 import type { ReceivePurchaseOrderDto } from './dto/receive-purchase-order.dto';
@@ -219,6 +220,7 @@ export class PurchaseOrdersService {
             storeId,
             variantId: item.variantId,
             type: 'purchase_in',
+            createdAt: await readStockTime(tx),
             quantityChange,
             quantityAfter,
             referenceType: 'purchase_order',

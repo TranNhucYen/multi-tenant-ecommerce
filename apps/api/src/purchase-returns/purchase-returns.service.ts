@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type CashTransaction, type PurchaseReturn } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { readStockTime } from '../inventory/stock-lock';
 import { assertActivePaymentMethod, listActivePaymentMethods } from '../stores/assert-active-payment-method';
 import { assertActiveStore, lockStoreStatus } from '../stores/assert-active-store';
 import type { CreatePurchaseReturnDto, RecordPurchaseReturnRefundDto } from './dto/purchase-return.dto';
@@ -137,6 +138,7 @@ export class PurchaseReturnsService {
             storeId,
             variantId: item.variantId,
             type: 'purchase_return_out',
+            createdAt: await readStockTime(tx),
             quantityChange: -quantity,
             quantityAfter: level.quantity,
             referenceType: 'purchase_return',

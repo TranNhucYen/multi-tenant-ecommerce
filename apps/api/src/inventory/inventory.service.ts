@@ -8,6 +8,7 @@ import type { StockMovement } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertActiveStore } from '../stores/assert-active-store';
 import type { OpeningStockDto } from './dto/opening-stock.dto';
+import { readStockTime } from './stock-lock';
 
 const MOVEMENTS_PAGE_SIZE = 50;
 
@@ -93,6 +94,7 @@ export class InventoryService {
           quantityAfter: data.quantity,
           createdBy: actorId,
           note: data.note,
+          createdAt: await readStockTime(tx),
         },
       });
 

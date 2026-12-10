@@ -18,7 +18,8 @@ function setup(status = 'active', quantity = 0, previousMovement = false) {
   const tx = {
     $queryRaw: jest.fn<() => Promise<unknown>>()
       .mockResolvedValueOnce([{ status }])
-      .mockResolvedValueOnce([{ quantity }]),
+      .mockResolvedValueOnce([{ quantity }])
+      .mockResolvedValueOnce([{ at: movement.createdAt }]),
     productVariant: { update: jest.fn() },
     inventoryLevel: { update: jest.fn() },
     stockMovement: {
