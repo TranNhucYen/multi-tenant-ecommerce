@@ -153,6 +153,7 @@ describeWithDatabase('Sales return documents (PostgreSQL)', () => {
       order,
       shirts,
       hat,
+      paymentMethodId: paymentMethod.id.toString(),
       promotionCodeId: code.id,
       path: `/stores/${storeId}/orders/${order.id}/sales-returns`,
       auth: { Authorization: `Bearer ${token}` },
@@ -184,6 +185,21 @@ describeWithDatabase('Sales return documents (PostgreSQL)', () => {
       .post(`${f.path}/${id}/complete`)
       .set(f.auth)
       .send({ shippingRefundReason });
+  }
+
+  function recordRefund(
+    f: Awaited<ReturnType<typeof fixture>>,
+    returnId: string,
+    amount: string,
+    requestId = randomUUID(),
+    paymentMethodId = f.paymentMethodId,
+  ) {
+    return api().post(`${f.path}/${returnId}/refunds`).set(f.auth).send({
+      requestId,
+      paymentMethodId,
+      amount,
+      evidence: 'Bank transfer reference 123',
+    });
   }
 
   it('reserves quantities across concurrent drafts and releases a cancelled reservation', async () => {
@@ -302,5 +318,112 @@ describeWithDatabase('Sales return documents (PostgreSQL)', () => {
     await expect(
       prisma.cashTransaction.count({ where: { storeId: f.storeId } }),
     ).resolves.toBe(0);
+  });
+
+  it('records refund installments once and reports the outstanding amount for a return', async () => {
+    const f = await fixture();
+    const foreign = await fixture();
+    const { prisma } = database;
+    const document = await draft(f, f.shirts.id, 2).expect(201);
+    const { id } = document.body as { id: string };
+    await recordRefund(f, id, '20').expect(409);
+    await complete(f, id).expect(200);
+    await recordRefund(
+      f,
+      id,
+      '20',
+      randomUUID(),
+      foreign.paymentMethodId,
+    ).expect(404);
+
+    const requestId = randomUUID();
+    const attempts = await Promise.all([
+      recordRefund(f, id, '20', requestId),
+      recordRefund(f, id, '20', requestId),
+    ]);
+    expect(attempts.map(({ status }) => status)).toEqual([201, 201]);
+    expect(attempts[0]?.body).toEqual(attempts[1]?.body);
+    expect(attempts[0]?.body).toMatchObject({
+      refundedAmount: '20',
+      remainingRefundAmount: '46.66',
+      paymentStatus: 'paid',
+      refund: { amount: '20', paymentMethodId: f.paymentMethodId },
+    });
+    await recordRefund(f, id, '21', requestId).expect(409);
+    await recordRefund(f, id, '46.67').expect(409);
+    const last = await recordRefund(f, id, '46.66').expect(201);
+    expect(last.body).toMatchObject({
+      refundedAmount: '66.66',
+      remainingRefundAmount: '0',
+      paymentStatus: 'paid',
+    });
+    const summary = await api().get(`${f.path}/${id}`).set(f.auth).expect(200);
+    expect(summary.body).toMatchObject({
+      refundAmount: '66.66',
+      refundedAmount: '66.66',
+      remainingRefundAmount: '0',
+      refunds: [{ amount: '20' }, { amount: '46.66' }],
+    });
+    const list = await api().get(f.path).set(f.auth).expect(200);
+    expect(list.body).toMatchObject([
+      { id, refundedAmount: '66.66', remainingRefundAmount: '0' },
+    ]);
+    await expect(
+      prisma.cashTransaction.count({
+        where: {
+          storeId: f.storeId,
+          referenceType: 'sales_return',
+          referenceId: BigInt(id),
+          type: 'payment',
+        },
+      }),
+    ).resolves.toBe(2);
+  });
+
+  it('marks the order refunded only after all collected money is repaid across completed returns', async () => {
+    const f = await fixture();
+    const { prisma } = database;
+    const shirts = await draft(f, f.shirts.id, 3).expect(201);
+    const shirtsId = (shirts.body as { id: string }).id;
+    await complete(f, shirtsId).expect(200);
+    const first = await recordRefund(f, shirtsId, '100').expect(201);
+    expect(first.body).toMatchObject({
+      remainingRefundAmount: '0',
+      paymentStatus: 'paid',
+    });
+
+    const hat = await draft(f, f.hat.id, 1).expect(201);
+    const hatId = (hat.body as { id: string }).id;
+    await complete(f, hatId, 'The store sent the wrong product').expect(200);
+    const requestId = randomUUID();
+    const last = await recordRefund(f, hatId, '60', requestId).expect(201);
+    expect(last.body).toMatchObject({
+      remainingRefundAmount: '0',
+      paymentStatus: 'refunded',
+    });
+    await recordRefund(f, hatId, '60', requestId).expect(
+      201,
+      last.body as object,
+    );
+    await recordRefund(f, hatId, '1').expect(409);
+    await expect(
+      prisma.order.findUnique({ where: { id: f.order.id } }),
+    ).resolves.toMatchObject({
+      status: 'completed',
+      paymentStatus: 'refunded',
+    });
+    const payments = await prisma.payment.findMany({
+      where: { storeId: f.storeId, orderId: f.order.id },
+    });
+    expect(payments.map(({ amount }) => amount.toString())).toEqual(['160']);
+    await expect(
+      prisma.cashTransaction.count({
+        where: {
+          storeId: f.storeId,
+          type: 'payment',
+          referenceType: 'sales_return',
+        },
+      }),
+    ).resolves.toBe(2);
   });
 });

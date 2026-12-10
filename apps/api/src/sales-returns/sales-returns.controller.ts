@@ -18,6 +18,7 @@ import { ParsePositiveBigIntIdPipe } from '../authorization/pipes/positive-bigin
 import {
   CompleteSalesReturnDto,
   CreateSalesReturnDto,
+  RecordSalesReturnRefundDto,
 } from './dto/sales-return.dto';
 import { SalesReturnsService } from './sales-returns.service';
 
@@ -86,5 +87,22 @@ export class SalesReturnsController {
     @Param('returnId', returnIdPipe) returnId: bigint,
   ) {
     return this.returns.cancel(storeId, orderId, returnId);
+  }
+
+  @Post(':returnId/refunds')
+  recordRefund(
+    @Param('storeId', storeIdPipe) storeId: bigint,
+    @Param('orderId', orderIdPipe) orderId: bigint,
+    @Param('returnId', returnIdPipe) returnId: bigint,
+    @Req() request: AuthenticatedRequest,
+    @Body() data: RecordSalesReturnRefundDto,
+  ) {
+    return this.returns.recordRefund(
+      storeId,
+      orderId,
+      returnId,
+      request.authUser.id,
+      data,
+    );
   }
 }

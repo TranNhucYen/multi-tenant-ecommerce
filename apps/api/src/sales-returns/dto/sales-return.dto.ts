@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { positiveBigIntIdSchema as id } from '../../authorization/pipes/positive-bigint-id.pipe';
+import { positiveMoneySchema } from '../../common/money.validation';
 
 const note = z.string().trim().min(1).max(2_000);
 
@@ -29,4 +30,13 @@ export class CreateSalesReturnDto extends createZodDto(
 
 export class CompleteSalesReturnDto extends createZodDto(
   z.strictObject({ shippingRefundReason: note.optional() }),
+) {}
+
+export class RecordSalesReturnRefundDto extends createZodDto(
+  z.strictObject({
+    requestId: z.uuid().transform((value) => value.toLowerCase()),
+    paymentMethodId: id,
+    amount: positiveMoneySchema,
+    evidence: note,
+  }),
 ) {}

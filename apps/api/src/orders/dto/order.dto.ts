@@ -97,6 +97,7 @@ export class RecordCancellationRefundDto extends createZodDto(
   z.strictObject({
     requestId: checkout.requestId,
     paymentMethodId: id,
+    categoryId: id.optional(),
     amount: positiveMoney,
     evidence: note,
   }),

@@ -4,7 +4,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '../generated/prisma/client';
+import {
+  Prisma,
+  type CashTransaction,
+  type PaymentStatu,
+} from '../generated/prisma/client';
 import { assertOrderLock } from '../orders/order-state';
 import {
   groupBaseQuantities,
@@ -12,10 +16,12 @@ import {
   maxStock,
 } from '../orders/order-stock';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertActivePaymentMethod } from '../stores/assert-active-payment-method';
 import { assertActiveStore } from '../stores/assert-active-store';
 import type {
   CompleteSalesReturnDto,
   CreateSalesReturnDto,
+  RecordSalesReturnRefundDto,
 } from './dto/sales-return.dto';
 import { calculateMerchandiseRefund } from './sales-return-refund';
 
@@ -43,19 +49,58 @@ export class SalesReturnsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async list(storeId: bigint, orderId: bigint) {
-    const order = await this.prisma.order.findUnique({
-      where: { id_storeId: { id: orderId, storeId } },
-      select: {
-        salesReturns: { include: returnInclude, orderBy: { id: 'desc' } },
+    return this.prisma.$transaction(
+      async (tx) => {
+        const order = await tx.order.findUnique({
+          where: { id_storeId: { id: orderId, storeId } },
+          select: {
+            salesReturns: { include: returnInclude, orderBy: { id: 'desc' } },
+          },
+        });
+        if (!order)
+          throw new NotFoundException('Order not found in this store');
+        if (order.salesReturns.length === 0) return [];
+        const totals = await tx.cashTransaction.groupBy({
+          by: ['referenceId'],
+          where: refundFilter(storeId, {
+            in: order.salesReturns.map(({ id }) => id),
+          }),
+          _sum: { amount: true },
+        });
+        const refunded = new Map(
+          totals.map((row) => [row.referenceId, row._sum.amount]),
+        );
+        return order.salesReturns.map((document) => ({
+          ...toReturnResponse(document),
+          ...refundSummary(
+            document.refundAmount,
+            refunded.get(document.id) ?? new Prisma.Decimal(0),
+          ),
+        }));
       },
-    });
-    if (!order) throw new NotFoundException('Order not found in this store');
-    return order.salesReturns.map(toReturnResponse);
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
 
   async get(storeId: bigint, orderId: bigint, returnId: bigint) {
-    return toReturnResponse(
-      await getReturn(this.prisma, storeId, orderId, returnId),
+    return this.prisma.$transaction(
+      async (tx) => {
+        const document = await getReturn(tx, storeId, orderId, returnId);
+        const entries = await tx.cashTransaction.findMany({
+          where: refundFilter(storeId, returnId),
+          orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+        });
+        const refunded = entries.reduce(
+          (sum, entry) => sum.add(entry.amount),
+          new Prisma.Decimal(0),
+        );
+        return {
+          ...toReturnResponse(document),
+          ...refundSummary(document.refundAmount, refunded),
+          refunds: entries.map(toRefundResponse),
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
     );
   }
 
@@ -233,6 +278,159 @@ export class SalesReturnsService {
       { isolationLevel: 'ReadCommitted' },
     );
   }
+
+  async recordRefund(
+    storeId: bigint,
+    orderId: bigint,
+    returnId: bigint,
+    actorId: bigint,
+    data: RecordSalesReturnRefundDto,
+  ) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await lockSalesReturnOrder(tx, storeId, orderId);
+        const document = await getReturn(tx, storeId, orderId, returnId);
+        if (document.status !== 'completed') {
+          throw new ConflictException(
+            'Complete the sales return before recording a refund',
+          );
+        }
+        const order = await tx.order.findUniqueOrThrow({
+          where: { id_storeId: { id: orderId, storeId } },
+          select: { status: true, paymentStatus: true },
+        });
+        const reference = refundFilter(storeId, returnId);
+        const marker = `Sales return refund ${data.requestId} | `;
+        const note = marker + data.evidence;
+        const amount = new Prisma.Decimal(data.amount);
+        const paymentMethodId = BigInt(data.paymentMethodId);
+        const prior = await tx.cashTransaction.findFirst({
+          where: { ...reference, note: { startsWith: marker } },
+        });
+        const { _sum } = await tx.cashTransaction.aggregate({
+          where: reference,
+          _sum: { amount: true },
+        });
+        const refunded = _sum.amount ?? new Prisma.Decimal(0);
+        if (prior) {
+          if (
+            !prior.amount.eq(amount) ||
+            prior.paymentMethodId !== paymentMethodId ||
+            prior.note !== note
+          ) {
+            throw new ConflictException(
+              'Request ID already belongs to a different refund',
+            );
+          }
+          return {
+            refund: toRefundResponse(prior),
+            ...refundSummary(document.refundAmount, refunded),
+            paymentStatus: order.paymentStatus,
+          };
+        }
+        if (
+          order.status !== 'completed' ||
+          order.paymentStatus === 'refunded'
+        ) {
+          throw new ConflictException(
+            'This order cannot record another sales return refund',
+          );
+        }
+        const refundedAfter = refunded.add(amount);
+        if (refundedAfter.gt(document.refundAmount)) {
+          throw new ConflictException(
+            'Refund exceeds the remaining amount for this return',
+          );
+        }
+
+        const completedReturns = await tx.salesReturn.findMany({
+          where: { storeId, orderId, status: 'completed' },
+          select: { id: true },
+        });
+        const actualRefunds = await tx.cashTransaction.aggregate({
+          where: refundFilter(storeId, {
+            in: completedReturns.map(({ id }) => id),
+          }),
+          _sum: { amount: true },
+        });
+        const actualAfter = amount.add(actualRefunds._sum.amount ?? 0);
+        const paid = await tx.payment.aggregate({
+          where: { storeId, orderId },
+          _sum: { amount: true },
+        });
+        const received = paid._sum.amount ?? new Prisma.Decimal(0);
+        if (actualAfter.gt(received))
+          throw new ConflictException(
+            'Refund exceeds the amount collected for this order',
+          );
+
+        await assertActivePaymentMethod(tx, storeId, paymentMethodId);
+        const refund = await tx.cashTransaction.create({
+          data: {
+            ...reference,
+            paymentMethodId,
+            amount,
+            createdBy: actorId,
+            note,
+          },
+        });
+        let paymentStatus: PaymentStatu = order.paymentStatus;
+        if (actualAfter.eq(received)) {
+          paymentStatus = 'refunded';
+          await tx.order.update({
+            where: { id_storeId: { id: orderId, storeId } },
+            data: { paymentStatus, updatedAt: new Date() },
+          });
+        }
+        return {
+          refund: toRefundResponse(refund),
+          ...refundSummary(document.refundAmount, refundedAfter),
+          paymentStatus,
+        };
+      },
+      { isolationLevel: 'ReadCommitted' },
+    );
+  }
+}
+
+function refundFilter<T extends bigint | { in: bigint[] }>(
+  storeId: bigint,
+  referenceId: T,
+) {
+  return {
+    storeId,
+    type: 'payment',
+    referenceType: 'sales_return',
+    referenceId,
+  } as const;
+}
+
+function refundSummary(approved: Prisma.Decimal, refunded: Prisma.Decimal) {
+  return {
+    refundedAmount: refunded.toString(),
+    remainingRefundAmount: Prisma.Decimal.max(
+      0,
+      approved.sub(refunded),
+    ).toString(),
+  };
+}
+
+function toRefundResponse({
+  id,
+  paymentMethodId,
+  amount,
+  note,
+  occurredAt,
+  createdBy,
+}: CashTransaction) {
+  return {
+    id: id.toString(),
+    paymentMethodId: paymentMethodId.toString(),
+    amount: amount.toString(),
+    note,
+    occurredAt,
+    createdBy: createdBy?.toString() ?? null,
+  };
 }
 
 async function lockSalesReturnOrder(
