@@ -31,15 +31,16 @@ export class AuthorizationService {
     userId: bigint,
     storeId: bigint,
     requiredPermissions: PermissionCode[],
+    client: Transaction | PrismaService = this.prisma,
   ): Promise<boolean> {
-    const membership = await this.prisma.storeMember.findUnique({
+    const membership = await client.storeMember.findUnique({
       where: { userId_storeId: { userId, storeId } },
       select: { status: true, roleId: true },
     });
     if (!membership || membership.status !== 'active') return false;
 
     const granted = await this.permissionCodesForRole(
-      this.prisma,
+      client,
       membership.roleId,
     );
     return requiredPermissions.every((permission) => granted.has(permission));

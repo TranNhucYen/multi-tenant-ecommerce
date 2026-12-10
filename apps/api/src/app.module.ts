@@ -21,6 +21,7 @@ import { CashLedgerModule } from './cash-ledger/cash-ledger.module';
 import { ShippingModule } from './shipping/shipping.module';
 import { SalesReturnsModule } from './sales-returns/sales-returns.module';
 import { PlatformAdminModule } from './platform-admin/platform-admin.module';
+import { SupportTicketsModule } from './support-tickets/support-tickets.module';
 import { PrismaExceptionFilter } from './prisma/prisma-exception.filter';
 
 @Module({
@@ -41,6 +42,7 @@ import { PrismaExceptionFilter } from './prisma/prisma-exception.filter';
     ShippingModule,
     SalesReturnsModule,
     PlatformAdminModule,
+    SupportTicketsModule,
     ConfigModule.forRoot({ isGlobal: true }),
   ],
   controllers: [AppController],
