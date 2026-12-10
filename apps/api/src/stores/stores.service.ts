@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   InternalServerErrorException,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
 import { isPrismaError, PrismaErrorCode } from '../prisma/prisma-error';
 import { PrismaService } from '../prisma/prisma.service';
@@ -177,6 +178,28 @@ export class StoresService {
         data: { storeId, name: data.name, type: data.type },
         select: { id: true, name: true, type: true },
       });
+      return { ...method, id: method.id.toString() };
+    });
+  }
+
+  async listManagedPaymentMethods(storeId: bigint) {
+    const methods = await this.prisma.paymentMethod.findMany({
+      where: { storeId },
+      select: { id: true, name: true, type: true, isActive: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+    return methods.map((method) => ({ ...method, id: method.id.toString() }));
+  }
+
+  async setPaymentMethodStatus(storeId: bigint, methodId: bigint, isActive: boolean) {
+    return this.prisma.$transaction(async (tx) => {
+      await assertActiveStore(tx, storeId);
+      const [method] = await tx.paymentMethod.updateManyAndReturn({
+        where: { storeId, id: methodId },
+        data: { isActive },
+        select: { id: true, name: true, type: true, isActive: true },
+      });
+      if (!method) throw new NotFoundException('Payment method not found in this store');
       return { ...method, id: method.id.toString() };
     });
   }

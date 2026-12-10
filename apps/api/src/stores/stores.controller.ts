@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -22,6 +24,9 @@ import { PermissionsGuard } from '../authorization/guards/permission.guard';
 import { ParsePositiveBigIntIdPipe } from '../authorization/pipes/positive-bigint-id.pipe';
 import { UpdateStoreSettingsDto } from './dto/update-store-settings.dto';
 import { CreatePaymentMethodDto } from './dto/create-payment-method.dto';
+import { UpdatePaymentMethodDto } from './dto/update-payment-method.dto';
+import { CreateStoreDomainDto, UpdateStoreDomainDto } from './dto/store-domains.dto';
+import { StoreDomainsService } from './store-domains.service';
 
 type AuthenticatedRequest = Request & { authUser: AuthenticatedUser };
 
@@ -29,7 +34,10 @@ type AuthenticatedRequest = Request & { authUser: AuthenticatedUser };
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('stores')
 export class StoresController {
-  constructor(private readonly storesService: StoresService) {}
+  constructor(
+    private readonly storesService: StoresService,
+    private readonly domains: StoreDomainsService,
+  ) {}
 
   @Post()
   @SkipStorePermissionCheck()
@@ -58,6 +66,57 @@ export class StoresController {
     @Body() data: CreatePaymentMethodDto,
   ) {
     return this.storesService.createPaymentMethod(storeId, data);
+  }
+
+  @Get(':storeId/payment-methods/manage')
+  @RequirePermissions('payment_method:manage')
+  listManagedPaymentMethods(@Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint) {
+    return this.storesService.listManagedPaymentMethods(storeId);
+  }
+
+  @Patch(':storeId/payment-methods/:methodId')
+  @RequirePermissions('payment_method:manage')
+  setPaymentMethodStatus(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Param('methodId', new ParsePositiveBigIntIdPipe('methodId')) methodId: bigint,
+    @Body() data: UpdatePaymentMethodDto,
+  ) {
+    return this.storesService.setPaymentMethodStatus(storeId, methodId, data.isActive);
+  }
+
+  @Get(':storeId/domains')
+  @RequirePermissions('store:update_settings')
+  listDomains(@Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint) {
+    return this.domains.list(storeId);
+  }
+
+  @Post(':storeId/domains')
+  @RequirePermissions('store:update_settings')
+  createDomain(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Body() data: CreateStoreDomainDto,
+  ) {
+    return this.domains.create(storeId, data);
+  }
+
+  @Patch(':storeId/domains/:domainId')
+  @RequirePermissions('store:update_settings')
+  setPrimaryDomain(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Param('domainId', new ParsePositiveBigIntIdPipe('domainId')) domainId: bigint,
+    @Body() data: UpdateStoreDomainDto,
+  ) {
+    return this.domains.setPrimary(storeId, domainId, data.isPrimary);
+  }
+
+  @Delete(':storeId/domains/:domainId')
+  @RequirePermissions('store:update_settings')
+  @HttpCode(204)
+  removeDomain(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Param('domainId', new ParsePositiveBigIntIdPipe('domainId')) domainId: bigint,
+  ) {
+    return this.domains.remove(storeId, domainId);
   }
 
   @Get(':storeId/settings')

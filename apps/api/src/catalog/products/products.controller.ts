@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -12,6 +13,7 @@ import { RequirePermissions } from '../../authorization/decorators/require-permi
 import { PermissionsGuard } from '../../authorization/guards/permission.guard';
 import { ParsePositiveBigIntIdPipe } from '../../authorization/pipes/positive-bigint-id.pipe';
 import { CreateProductDto } from './dto/create-product.dto';
+import { UpdateProductPublicationDto } from './dto/update-product-publication.dto';
 import { ProductsService } from './products.service';
 
 @ApiBearerAuth()
@@ -35,5 +37,20 @@ export class ProductsController {
     @Body() data: CreateProductDto,
   ) {
     return this.productsService.create(storeId, data);
+  }
+
+  @Patch(':productId/publication')
+  @RequirePermissions('product:update')
+  setPublication(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Param('productId', new ParsePositiveBigIntIdPipe('productId'))
+    productId: bigint,
+    @Body() data: UpdateProductPublicationDto,
+  ) {
+    return this.productsService.setPublication(
+      storeId,
+      productId,
+      data.isPublished,
+    );
   }
 }
