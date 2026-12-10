@@ -1,10 +1,7 @@
-import {
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertActiveStoreStatus } from '../stores/assert-active-store';
 import {
   isValidHostname,
   storeSlugSchema,
@@ -18,6 +15,17 @@ export class StorefrontService {
   ) {}
 
   async resolve(identifier: string) {
+    const store = await this.findStorefront(identifier);
+    assertActiveStoreStatus(store.status);
+    return store;
+  }
+
+  async getPublicStatus(identifier: string) {
+    const { name, slug, status } = await this.findStorefront(identifier);
+    return { name, slug, status, acceptsOrders: status === 'active' };
+  }
+
+  private async findStorefront(identifier: string) {
     const hostname = identifier.trim().toLowerCase().replace(/\.$/, '');
     const isDomain = hostname.includes('.');
     const isValidIdentifier = isDomain
@@ -26,7 +34,7 @@ export class StorefrontService {
     if (!isValidIdentifier) {
       throw new NotFoundException('Storefront not found');
     }
-    const select = { id: true, status: true } as const;
+    const select = { id: true, name: true, slug: true, status: true } as const;
     let store;
     if (isDomain) {
       const domains = await this.prisma.storeDomain.findMany({
@@ -65,8 +73,6 @@ export class StorefrontService {
       });
     }
     if (!store) throw new NotFoundException('Storefront not found');
-    if (store.status !== 'active')
-      throw new ForbiddenException('Store is suspended');
     return store;
   }
 }

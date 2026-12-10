@@ -5,8 +5,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '../generated/prisma/client';
+import { Prisma, type StoreStatu } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertActiveStoreStatus } from '../stores/assert-active-store';
 import { PERMISSIONS, type PermissionCode } from './permission-catalog';
 
 type Transaction = Prisma.TransactionClient;
@@ -489,10 +490,11 @@ export class AuthorizationService {
   }
 
   private async lockStore(transaction: Transaction, storeId: bigint) {
-    const rows = await transaction.$queryRaw<{ id: bigint }[]>(
-      Prisma.sql`SELECT id FROM stores WHERE id = ${storeId} FOR UPDATE`,
+    const [store] = await transaction.$queryRaw<{ status: StoreStatu }[]>(
+      Prisma.sql`SELECT status::text FROM stores WHERE id = ${storeId} FOR UPDATE`,
     );
-    if (!rows.length) throw new NotFoundException('Store not found');
+    if (!store) throw new NotFoundException('Store not found');
+    assertActiveStoreStatus(store.status);
   }
 
   private async loadPermissions(transaction: Transaction, codes: PermissionCode[]) {

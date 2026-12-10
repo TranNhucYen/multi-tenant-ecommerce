@@ -65,6 +65,7 @@ describe('ProductsService', () => {
       .fn<(args: unknown) => Promise<unknown>>()
       .mockResolvedValue({});
     const transaction = {
+      $queryRaw: () => Promise.resolve([{ status: 'active' }]),
       category: { findFirst: categoryFindFirst },
       product: { create: productCreate },
       unit: {
@@ -123,6 +124,7 @@ describe('ProductsService', () => {
   it('rejects a category that is not in the current store', async () => {
     const productCreate = jest.fn();
     const transaction = {
+      $queryRaw: () => Promise.resolve([{ status: 'active' }]),
       category: {
         findFirst: jest
           .fn<(args: unknown) => Promise<null>>()

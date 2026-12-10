@@ -10,7 +10,7 @@ import {
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertActivePaymentMethod } from '../stores/assert-active-payment-method';
-import { assertActiveStore } from '../stores/assert-active-store';
+import { assertActiveStore, lockStoreStatus } from '../stores/assert-active-store';
 import type {
   CashLedgerQueryDto,
   RecordCashEntryDto,
@@ -179,7 +179,7 @@ export class CashLedgerService {
     const marker = `Cash reversal for entry ${entryId} | `;
     return this.prisma.$transaction(
       async (tx) => {
-        await assertActiveStore(tx, storeId);
+        await lockStoreStatus(tx, storeId);
         await lockCashAction(tx, storeId, marker);
         const [prior] = await findEntries(tx, storeId, marker);
         if (prior) {

@@ -20,6 +20,7 @@ import { SalesFinanceService } from './sales-finance.service';
 
 const storeIdPipe = new ParsePositiveBigIntIdPipe('storeId');
 const orderIdPipe = new ParsePositiveBigIntIdPipe('orderId');
+const shipmentIdPipe = new ParsePositiveBigIntIdPipe('shipmentId');
 
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -49,6 +50,24 @@ export class SalesFinanceController {
       orderId,
       request.authUser.id,
       data,
+    );
+  }
+
+  @Post('shipments/:shipmentId/cod-settlements')
+  @RequirePermissions('payment:record')
+  recordCodSettlement(
+    @Param('storeId', storeIdPipe) storeId: bigint,
+    @Param('orderId', orderIdPipe) orderId: bigint,
+    @Param('shipmentId', shipmentIdPipe) shipmentId: bigint,
+    @Req() request: Request & { authUser: AuthenticatedUser },
+    @Body() data: RecordOrderPaymentDto,
+  ) {
+    return this.finance.recordPayment(
+      storeId,
+      orderId,
+      request.authUser.id,
+      data,
+      shipmentId,
     );
   }
 

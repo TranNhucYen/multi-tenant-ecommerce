@@ -9,7 +9,10 @@ import {
   type SalesInvoice,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { assertActiveStore } from '../stores/assert-active-store';
+import {
+  assertActiveStore,
+  lockStoreStatus,
+} from '../stores/assert-active-store';
 import type { RecordOrderPaymentDto } from './dto/sales-finance.dto';
 import {
   writeOrderPayment,
@@ -66,10 +69,12 @@ export class SalesFinanceService {
     orderId: bigint,
     actorId: bigint,
     data: RecordOrderPaymentDto,
+    shipmentId?: bigint,
   ) {
     return this.prisma.$transaction(
       async (tx) => {
-        await assertActiveStore(tx, storeId);
+        if (shipmentId === undefined) await assertActiveStore(tx, storeId);
+        else await lockStoreStatus(tx, storeId);
         await assertOrderLock(tx, storeId, orderId);
         const order = await tx.order.findUniqueOrThrow({
           where: { id_storeId: { id: orderId, storeId } },
@@ -84,7 +89,13 @@ export class SalesFinanceService {
         const amount = new Prisma.Decimal(data.amount);
         const paymentMethodId = BigInt(data.paymentMethodId);
         // The order lock also serializes retries of the request identifier stored in the payment note.
-        const marker = `Order payment ${data.requestId} | `;
+        const codPrefix =
+          shipmentId === undefined
+            ? undefined
+            : `COD settlement for shipment ${shipmentId} | `;
+        const marker = codPrefix
+          ? `${codPrefix}${data.requestId} | `
+          : `Order payment ${data.requestId} | `;
         const note = marker + data.evidence;
         const existing = await tx.payment.findFirst({
           where: { storeId, orderId, note: { startsWith: marker } },
@@ -119,6 +130,31 @@ export class SalesFinanceService {
           throw new ConflictException(
             'Reconcile the completed return before collecting payment',
           );
+
+        if (shipmentId !== undefined && codPrefix) {
+          const shipment = await tx.shipment.findUnique({
+            where: { id_storeId: { id: shipmentId, storeId }, orderId },
+            select: { codAmount: true, status: true },
+          });
+          if (!shipment)
+            throw new NotFoundException('Shipment not found for this order');
+          if (shipment.status !== 'delivered' || !shipment.codAmount.gt(0)) {
+            throw new ConflictException(
+              'COD can only be settled for a delivered shipment with a collection amount',
+            );
+          }
+          const priorSettlements = await tx.payment.aggregate({
+            where: { storeId, orderId, note: { startsWith: codPrefix } },
+            _sum: { amount: true },
+          });
+          if (
+            amount.add(priorSettlements._sum.amount ?? 0).gt(shipment.codAmount)
+          ) {
+            throw new ConflictException(
+              'Payment exceeds the remaining COD amount for this shipment',
+            );
+          }
+        }
 
         const { _sum } = await tx.payment.aggregate({
           where: { storeId, orderId },
@@ -187,7 +223,7 @@ export class SalesFinanceService {
   async voidInvoice(storeId: bigint, orderId: bigint) {
     return this.prisma.$transaction(
       async (tx) => {
-        await assertActiveStore(tx, storeId);
+        await lockStoreStatus(tx, storeId);
         await assertOrderLock(tx, storeId, orderId);
         const where = { storeId_orderId: { storeId, orderId } };
         const invoice = await tx.salesInvoice.findUnique({ where });

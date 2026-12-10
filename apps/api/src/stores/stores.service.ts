@@ -198,9 +198,9 @@ export class StoresService {
     data: UpdateStoreSettingsDto,
   ) {
     try {
-      const settings = await this.prisma.storeSetting.update({
-        where: { storeId },
-        data,
+      const settings = await this.prisma.$transaction(async (tx) => {
+        await assertActiveStore(tx, storeId);
+        return tx.storeSetting.update({ where: { storeId }, data });
       });
       return { ...settings, storeId: settings.storeId.toString() };
     } catch (error) {

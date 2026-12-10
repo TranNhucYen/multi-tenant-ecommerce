@@ -5,11 +5,12 @@ import { CustomerAccessGuard } from './customer-access.guard';
 import { CustomerAuthController } from './customer-auth.controller';
 import { CustomerAuthService } from './customer-auth.service';
 import { CustomerTokensService } from './customer-tokens.service';
+import { StorefrontController } from './storefront.controller';
 import { StorefrontService } from './storefront.service';
 
 @Module({
   imports: [JwtModule.register({}), PrismaModule],
-  controllers: [CustomerAuthController],
+  controllers: [CustomerAuthController, StorefrontController],
   providers: [
     CustomerAccessGuard,
     CustomerAuthService,

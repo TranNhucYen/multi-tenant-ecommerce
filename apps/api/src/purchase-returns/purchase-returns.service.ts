@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma, type CashTransaction, type PurchaseReturn } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertActivePaymentMethod, listActivePaymentMethods } from '../stores/assert-active-payment-method';
-import { assertActiveStore } from '../stores/assert-active-store';
+import { assertActiveStore, lockStoreStatus } from '../stores/assert-active-store';
 import type { CreatePurchaseReturnDto, RecordPurchaseReturnRefundDto } from './dto/purchase-return.dto';
 
 const returnInclude = {
@@ -106,7 +106,7 @@ export class PurchaseReturnsService {
 
   async complete(storeId: bigint, returnId: bigint, actorId: bigint) {
     return this.prisma.$transaction(async (tx) => {
-      await assertActiveStore(tx, storeId);
+      await lockStoreStatus(tx, storeId);
       const document = await lockReturn(tx, storeId, returnId);
       if (document.status !== 'draft') {
         throw new ConflictException('Only draft purchase returns can be completed');
@@ -157,7 +157,7 @@ export class PurchaseReturnsService {
 
   async recordRefund(storeId: bigint, returnId: bigint, actorId: bigint, data: RecordPurchaseReturnRefundDto) {
     return this.prisma.$transaction(async (tx) => {
-      await assertActiveStore(tx, storeId);
+      await lockStoreStatus(tx, storeId);
       const document = await lockReturn(tx, storeId, returnId);
       if (document.status !== 'completed') {
         throw new ConflictException('Complete the purchase return before recording a refund');

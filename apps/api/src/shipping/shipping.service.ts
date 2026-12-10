@@ -12,7 +12,7 @@ import {
 import { groupBaseQuantities } from '../orders/order-stock';
 import { assertOrderLock, writeOrderStatus } from '../orders/order-state';
 import { PrismaService } from '../prisma/prisma.service';
-import { assertActiveStore } from '../stores/assert-active-store';
+import { assertActiveStore, lockStoreStatus } from '../stores/assert-active-store';
 import type {
   CreateShipmentDto,
   CreateShippingCarrierDto,
@@ -214,7 +214,7 @@ export class ShippingService {
   ) {
     return this.prisma.$transaction(
       async (tx) => {
-        await assertActiveStore(tx, storeId);
+        await lockStoreStatus(tx, storeId);
         // Match the order lock used by cancellation and shipment creation.
         await assertOrderLock(tx, storeId, orderId);
         const current = await lockShipment(tx, storeId, orderId, shipmentId);
@@ -270,7 +270,7 @@ export class ShippingService {
   ) {
     return this.prisma.$transaction(
       async (tx) => {
-        await assertActiveStore(tx, storeId);
+        await lockStoreStatus(tx, storeId);
         await assertOrderLock(tx, storeId, orderId);
         const shipment = await lockShipment(tx, storeId, orderId, shipmentId);
         if (shipment.status !== 'failed' && shipment.status !== 'returned') {
