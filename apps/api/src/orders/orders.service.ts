@@ -13,7 +13,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { readReturnInspection } from '../shipping/shipment-return-inspection';
 import { RETURN_INSPECTION_PREFIX } from '../shipping/shipping.constants';
 import { assertActivePaymentMethod } from '../stores/assert-active-payment-method';
-import { assertActiveStore } from '../stores/assert-active-store';
+import {
+  assertActiveStore,
+  assertActiveStoreStatus,
+  lockStoreStatus,
+} from '../stores/assert-active-store';
 import type {
   AddCartItemDto,
   CancelOrderDto,
@@ -344,8 +348,9 @@ export class OrdersService {
     data: UpdateOrderStatusDto,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      await assertActiveStore(tx, storeId);
+      const storeStatus = await lockStoreStatus(tx, storeId);
       const order = await lockOrder(tx, storeId, orderId);
+      if (order.status === 'pending') assertActiveStoreStatus(storeStatus);
       if (order.status === data.status) return toOrderDetail(order);
       const settings = await getSettings(tx, storeId);
       const next = nextOrderStatus(order.status, settings.useProcessingStep);
@@ -371,7 +376,7 @@ export class OrdersService {
     data: CancelOrderDto,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      await assertActiveStore(tx, storeId);
+      await lockStoreStatus(tx, storeId);
       const order = await lockOrder(tx, storeId, orderId);
       if (order.status === 'cancelled' && !data.stockRecovered)
         return toOrderDetail(order);
@@ -462,7 +467,7 @@ export class OrdersService {
     data: RecordCancellationRefundDto,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      await assertActiveStore(tx, storeId);
+      await lockStoreStatus(tx, storeId);
       const order = await lockOrder(tx, storeId, orderId);
       if (order.status !== 'cancelled')
         throw new ConflictException('Order must be cancelled first');

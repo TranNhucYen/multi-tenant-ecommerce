@@ -2,7 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { Prisma, type CashTransaction, type PurchaseInvoice } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertActivePaymentMethod } from '../stores/assert-active-payment-method';
-import { assertActiveStore } from '../stores/assert-active-store';
+import { assertActiveStore, lockStoreStatus } from '../stores/assert-active-store';
 import type { CreatePurchaseInvoiceDto, RecordPurchasePaymentDto } from './dto/purchase-invoice.dto';
 
 @Injectable()
@@ -66,7 +66,7 @@ export class PurchaseInvoicesService {
 
   async recordPayment(storeId: bigint, invoiceId: bigint, actorId: bigint, data: RecordPurchasePaymentDto) {
     return this.prisma.$transaction(async (tx) => {
-      await assertActiveStore(tx, storeId);
+      await lockStoreStatus(tx, storeId);
       // Serialize payments before checking the invoice balance.
       const [invoice] = await tx.$queryRaw<{
         status: string;

@@ -7,7 +7,7 @@ import {
 import { Prisma } from '../generated/prisma/client';
 import { parsePositiveBigIntId } from '../authorization/pipes/positive-bigint-id.pipe';
 import { PrismaService } from '../prisma/prisma.service';
-import { assertActiveStore } from '../stores/assert-active-store';
+import { assertActiveStore, lockStoreStatus } from '../stores/assert-active-store';
 import type { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto';
 import type { ReceivePurchaseOrderDto } from './dto/receive-purchase-order.dto';
 
@@ -132,7 +132,7 @@ export class PurchaseOrdersService {
     data: ReceivePurchaseOrderDto,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      await assertActiveStore(tx, storeId);
+      await lockStoreStatus(tx, storeId);
       await assertStoreMember(tx, storeId, actorId);
 
       // Lock the order before checking remaining quantities so receipts cannot race.

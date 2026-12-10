@@ -17,7 +17,7 @@ import {
 } from '../orders/order-stock';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertActivePaymentMethod } from '../stores/assert-active-payment-method';
-import { assertActiveStore } from '../stores/assert-active-store';
+import { lockStoreStatus } from '../stores/assert-active-store';
 import type {
   CompleteSalesReturnDto,
   CreateSalesReturnDto,
@@ -438,7 +438,7 @@ async function lockSalesReturnOrder(
   storeId: bigint,
   orderId: bigint,
 ) {
-  await assertActiveStore(tx, storeId);
+  await lockStoreStatus(tx, storeId);
   // Draft reservations, completion and order payments share this order lock.
   await assertOrderLock(tx, storeId, orderId);
 }

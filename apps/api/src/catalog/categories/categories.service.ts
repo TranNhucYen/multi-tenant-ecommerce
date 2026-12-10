@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { isPrismaError, PrismaErrorCode } from '../../prisma/prisma-error';
 import { PrismaService } from '../../prisma/prisma.service';
+import { assertActiveStore } from '../../stores/assert-active-store';
 import type { CategoryResponse } from '../types/catalog-response.type';
 
 @Injectable()
@@ -33,8 +34,9 @@ export class CategoriesService {
 
   async create(storeId: bigint, name: string): Promise<CategoryResponse> {
     try {
-      const category = await this.prisma.category.create({
-        data: { storeId, name: name.trim() },
+      const category = await this.prisma.$transaction(async (tx) => {
+        await assertActiveStore(tx, storeId);
+        return tx.category.create({ data: { storeId, name: name.trim() } });
       });
       return {
         ...category,
@@ -54,16 +56,19 @@ export class CategoriesService {
     categoryId: bigint,
     name: string,
   ): Promise<CategoryResponse> {
-    const category = await this.prisma.category.findFirst({
-      where: { id: categoryId, storeId },
-      select: { id: true },
-    });
-    if (!category) throw new NotFoundException('Category not found in this store');
-
     try {
-      const updated = await this.prisma.category.update({
-        where: { id: category.id },
-        data: { name: name.trim() },
+      const updated = await this.prisma.$transaction(async (tx) => {
+        await assertActiveStore(tx, storeId);
+        const category = await tx.category.findFirst({
+          where: { id: categoryId, storeId },
+          select: { id: true },
+        });
+        if (!category)
+          throw new NotFoundException('Category not found in this store');
+        return tx.category.update({
+          where: { id: category.id },
+          data: { name: name.trim() },
+        });
       });
       return {
         ...updated,
@@ -82,25 +87,25 @@ export class CategoriesService {
     storeId: bigint,
     categoryId: bigint,
   ): Promise<{ id: string; deleted: true }> {
-    const category = await this.prisma.category.findFirst({
-      where: { id: categoryId, storeId },
-      select: { id: true, isDefault: true },
-    });
-    if (!category) throw new NotFoundException('Category not found in this store');
-    if (category.isDefault) {
-      throw new ConflictException('The default category cannot be deleted');
-    }
-
-    const productCount = await this.prisma.product.count({
-      where: { storeId, categoryId },
-    });
-    if (productCount > 0) {
-      throw new ConflictException('A category containing products cannot be deleted');
-    }
-
     try {
-      await this.prisma.category.delete({ where: { id: category.id } });
-      return { id: category.id.toString(), deleted: true };
+      return await this.prisma.$transaction(async (tx) => {
+        await assertActiveStore(tx, storeId);
+        const category = await tx.category.findFirst({
+          where: { id: categoryId, storeId },
+          select: { id: true, isDefault: true },
+        });
+        if (!category)
+          throw new NotFoundException('Category not found in this store');
+        if (category.isDefault)
+          throw new ConflictException('The default category cannot be deleted');
+        if ((await tx.product.count({ where: { storeId, categoryId } })) > 0) {
+          throw new ConflictException(
+            'A category containing products cannot be deleted',
+          );
+        }
+        await tx.category.delete({ where: { id: category.id } });
+        return { id: category.id.toString(), deleted: true };
+      });
     } catch (error) {
       if (isPrismaError(error, PrismaErrorCode.ForeignKeyConstraint)) {
         throw new ConflictException('This category is still in use');

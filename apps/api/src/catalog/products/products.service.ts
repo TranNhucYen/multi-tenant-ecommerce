@@ -7,6 +7,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { isPrismaError, PrismaErrorCode } from '../../prisma/prisma-error';
 import { PrismaService } from '../../prisma/prisma.service';
 import { parsePositiveBigIntId } from '../../authorization/pipes/positive-bigint-id.pipe';
+import { assertActiveStore } from '../../stores/assert-active-store';
 import type {
   ProductResponse,
   ProductVariantResponse,
@@ -69,6 +70,7 @@ export class ProductsService {
   ): Promise<ProductResponse> {
     try {
       return await this.prisma.$transaction(async (transaction) => {
+        await assertActiveStore(transaction, storeId);
         const category = data.categoryId
           ? await transaction.category.findFirst({
               where: {

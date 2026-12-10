@@ -81,8 +81,8 @@ describe('AuthorizationService', () => {
   it('does not let a role manager grant a permission they do not have', async () => {
     const transaction = {
       $queryRaw: jest
-        .fn<() => Promise<{ id: bigint }[]>>()
-        .mockResolvedValue([{ id: 3n }]),
+        .fn<() => Promise<{ status: 'active' }[]>>()
+        .mockResolvedValue([{ status: 'active' }]),
       storeMember: {
         findUnique: jest
           .fn<(args: unknown) => Promise<{ roleId: bigint; status: 'active' }>>()
@@ -117,7 +117,7 @@ describe('AuthorizationService', () => {
     const transaction = {
       $queryRaw: jest
         .fn<(args: unknown) => Promise<unknown>>()
-        .mockResolvedValue([{ id: 3n }]),
+        .mockResolvedValue([{ status: 'active' }]),
       storeMember: {
         findUnique: jest
           .fn<(args: unknown) => Promise<unknown>>()
@@ -169,7 +169,7 @@ describe('AuthorizationService', () => {
     const transaction = {
       $queryRaw: jest
         .fn<(args: unknown) => Promise<unknown>>()
-        .mockResolvedValue([{ id: 3n }]),
+        .mockResolvedValue([{ status: 'active' }]),
       storeMember: {
         findUnique: jest
           .fn<(args: unknown) => Promise<unknown>>()
