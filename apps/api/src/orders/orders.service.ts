@@ -468,6 +468,7 @@ export class OrdersService {
         throw new ConflictException('Order must be cancelled first');
       const amount = new Prisma.Decimal(data.amount);
       const paymentMethodId = BigInt(data.paymentMethodId);
+      const categoryId = data.categoryId ? BigInt(data.categoryId) : null;
       const marker = `Cancellation refund for order ${order.id} (${order.code}) | `;
       const requestMarker = `${marker}${data.requestId} | `;
       const note = `${requestMarker}${amount} | ${data.evidence}`;
@@ -480,7 +481,12 @@ export class OrdersService {
           referenceId: null,
           note: { startsWith: marker },
         },
-        select: { note: true, amount: true, paymentMethodId: true },
+        select: {
+          note: true,
+          amount: true,
+          paymentMethodId: true,
+          categoryId: true,
+        },
       });
       const existing = refunds.find((refund) =>
         refund.note?.startsWith(requestMarker),
@@ -488,7 +494,8 @@ export class OrdersService {
       if (existing) {
         if (
           existing.note !== note ||
-          existing.paymentMethodId !== paymentMethodId
+          existing.paymentMethodId !== paymentMethodId ||
+          (existing.categoryId ?? null) !== categoryId
         ) {
           throw new ConflictException(
             'Request ID already belongs to a different refund',
@@ -507,10 +514,19 @@ export class OrdersService {
       if (refunded.gt(received))
         throw new ConflictException('Refund exceeds the amount still owed');
       await assertActivePaymentMethod(tx, storeId, paymentMethodId);
+      if (categoryId !== null) {
+        const category = await tx.cashCategory.findUnique({
+          where: { id_storeId: { id: categoryId, storeId } },
+          select: { id: true },
+        });
+        if (!category)
+          throw new NotFoundException('Cash category not found in this store');
+      }
       await tx.cashTransaction.create({
         data: {
           storeId,
           paymentMethodId,
+          categoryId,
           amount,
           type: 'payment',
           note,

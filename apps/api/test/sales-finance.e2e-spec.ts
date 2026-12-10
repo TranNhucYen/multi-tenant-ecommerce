@@ -20,6 +20,7 @@ const secret = 'sales-finance-test-key';
 const permissionCodes = [
   'order:view',
   'order:create',
+  'order:cancel',
   'payment:record',
   'invoice:issue',
   'cash:view',
@@ -222,6 +223,69 @@ describeWithDatabase('Sales finance (PostgreSQL)', () => {
     await expect(
       database.prisma.order.findUnique({ where: { id: order.id } }),
     ).resolves.toMatchObject({ paymentStatus: 'unpaid' });
+  });
+
+  it('categorizes a cancelled order refund as a manual cash payment', async () => {
+    const f = await fixture();
+    const order = await createOrder(f);
+    const path = `${f.storePath}/orders/${order.id}`;
+    await api()
+      .post(`${path}/payments`)
+      .set(f.auth)
+      .send({
+        requestId: randomUUID(),
+        paymentMethodId: f.cashId,
+        amount: '40000',
+        evidence: 'Receipt 001',
+      })
+      .expect(201);
+    await api()
+      .post(`${path}/cancel`)
+      .set(f.auth)
+      .send({
+        reason: 'Customer cancelled before delivery',
+        stockRecovered: false,
+      })
+      .expect(200);
+    const category = await api()
+      .post(`${f.storePath}/cash-ledger/categories`)
+      .set(f.auth)
+      .send({ name: 'Cancellation refunds' })
+      .expect(201);
+    const { id: categoryId } = category.body as { id: string };
+    await api()
+      .post(`${path}/cancellation-refunds`)
+      .set(f.auth)
+      .send({
+        requestId: randomUUID(),
+        paymentMethodId: f.cashId,
+        categoryId,
+        amount: '40000',
+        evidence: 'Refund transfer 001',
+      })
+      .expect(201);
+    await expect(
+      database.prisma.cashTransaction.findMany({
+        where: { storeId: f.storeId, type: 'payment' },
+      }),
+    ).resolves.toMatchObject([
+      {
+        categoryId: BigInt(categoryId),
+        referenceType: null,
+        referenceId: null,
+      },
+    ]);
+    await expect(
+      database.prisma.salesReturn.count({
+        where: { storeId: f.storeId, orderId: order.id },
+      }),
+    ).resolves.toBe(0);
+    await expect(
+      database.prisma.order.findUnique({ where: { id: order.id } }),
+    ).resolves.toMatchObject({
+      status: 'cancelled',
+      paymentStatus: 'refunded',
+    });
   });
 
   it('reuses finance writes for a POS sale with multiple methods', async () => {
