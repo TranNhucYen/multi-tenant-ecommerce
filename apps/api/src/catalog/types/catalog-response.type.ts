@@ -29,7 +29,15 @@ export interface ProductVariantResponse {
   costPrice: string;
   status: 'active' | 'hidden';
   inventory: number;
+  attributes: ProductVariantAttribute[];
   units: ProductUnitResponse[];
+}
+
+export interface ProductVariantAttribute {
+  attributeId: string;
+  valueId: string;
+  name: string;
+  value: string;
 }
 
 export interface ProductResponse {

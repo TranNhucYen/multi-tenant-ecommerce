@@ -2,13 +2,17 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { StorefrontService } from '../../customer-auth/storefront.service';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  attributeLinkSelect,
+  toProductAttributes,
+} from '../products/product-attributes';
 import type { StorefrontCatalogQueryDto } from './storefront-catalog-query.dto';
 
 const PAGE_SIZE = 24;
 
 const visibleVariant = {
   status: 'active',
-  variantUnits: { some: {} },
+  variantUnits: { some: { isBase: true, conversionRate: 1 } },
 } satisfies Prisma.ProductVariantWhereInput;
 
 const visibleProduct = {
@@ -93,7 +97,20 @@ export class StorefrontCatalogService {
     const store = await this.resolveCatalog(identifier);
     const product = await this.prisma.product.findFirst({
       where: { ...visibleProduct, id: productId, storeId: store.id },
-      select: { ...productSelect, specs: true },
+      select: {
+        ...productSelect,
+        specs: true,
+        productVariants: {
+          ...productSelect.productVariants,
+          select: {
+            ...productSelect.productVariants.select,
+            variantAttributeValues: {
+              orderBy: { attributeId: 'asc' },
+              select: attributeLinkSelect,
+            },
+          },
+        },
+      },
     });
     if (!product)
       throw new NotFoundException('Product not found in this storefront');
@@ -105,6 +122,7 @@ export class StorefrontCatalogService {
       variants: product.productVariants.map((variant) => ({
         id: variant.id.toString(),
         name: variant.name,
+        attributes: toProductAttributes(variant.variantAttributeValues),
         units: variant.variantUnits.map((unit) => ({
           variantUnitId: unit.id.toString(),
           name: unit.units.name,
