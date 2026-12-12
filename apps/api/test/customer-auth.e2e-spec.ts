@@ -115,7 +115,7 @@ describeWithDatabase('Storefront customer accounts (PostgreSQL)', () => {
     });
     const unit = await prisma.unit.create({ data: { storeId, name: 'Box' } });
     const sellingUnit = await prisma.variantUnit.create({
-      data: { storeId, unitId: unit.id, variantId: variant.id, price: 50_000 },
+      data: { storeId, unitId: unit.id, variantId: variant.id, price: 50_000, isBase: true },
     });
     await prisma.inventoryLevel.create({
       data: { storeId, variantId: variant.id, quantity: 5 },

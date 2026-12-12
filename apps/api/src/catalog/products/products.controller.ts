@@ -5,10 +5,13 @@ import {
   Param,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import type { AuthenticatedUser } from '../../auth/types/jwt-payload.type';
 import { RequirePermissions } from '../../authorization/decorators/require-permissions.decorator';
 import { PermissionsGuard } from '../../authorization/guards/permission.guard';
 import { ParsePositiveBigIntIdPipe } from '../../authorization/pipes/positive-bigint-id.pipe';
@@ -34,9 +37,10 @@ export class ProductsController {
   @RequirePermissions('product:create')
   create(
     @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Req() { authUser }: Request & { authUser: AuthenticatedUser },
     @Body() data: CreateProductDto,
   ) {
-    return this.productsService.create(storeId, data);
+    return this.productsService.create(storeId, data, authUser.id);
   }
 
   @Patch(':productId/publication')

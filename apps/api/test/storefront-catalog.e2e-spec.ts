@@ -160,6 +160,7 @@ describeWithDatabase('Public storefront catalog (PostgreSQL)', () => {
           {
             id: visible.variantId.toString(),
             name: 'First',
+            attributes: [],
             units: [
               {
                 variantUnitId: visible.variantUnitId.toString(),

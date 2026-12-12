@@ -7,7 +7,15 @@ export const maxOrderLines = 100;
 
 const sellingUnitInclude = {
   units: true,
-  productVariants: { include: { products: true } },
+  productVariants: {
+    include: {
+      products: true,
+      variantUnits: {
+        where: { isBase: true, conversionRate: 1 },
+        select: { id: true },
+      },
+    },
+  },
 } satisfies Prisma.VariantUnitInclude;
 
 export async function lockCustomer(
@@ -63,6 +71,7 @@ export async function loadSellingUnits(
     const product = variant.products;
     const sellable =
       variant.status === 'active' &&
+      variant.variantUnits.length > 0 &&
       product.status === 'active' &&
       (!online || product.isPublished);
     if (requireSellable && !sellable)
