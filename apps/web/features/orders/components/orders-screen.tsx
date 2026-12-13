@@ -3,10 +3,11 @@
 import { Badge, Button, Group, Paper, Stack, Table, Text } from '@mantine/core';
 import Link from 'next/link';
 import { useState } from 'react';
+import { orderLabels as orderText } from '../labels';
 import { money, storePage } from '@/features/seller/api/client';
 import { SellerPageHeader } from '@/features/seller/components/page-header';
 import { SellerTable } from '@/features/seller/components/seller-table';
-import type { OrderDetail, OrderPage } from '@/features/seller/api/types';
+import type { OrderPage } from '@/features/seller/api/types';
 import {
   Empty,
   ErrorNotice,
@@ -26,18 +27,39 @@ export function OrdersScreen({ storeId }: { storeId: string }) {
 
   return (
     <Stack gap="md">
-      <SellerPageHeader title={labels.orders} />
+      <SellerPageHeader title={labels.orders}>
+        <Group gap="xs">
+          <Button
+            component={Link}
+            href={storePage(storeId, 'orders/cart')}
+            variant="light"
+          >
+            {orderText.customerCart}
+          </Button>
+          <Button
+            component={Link}
+            href={storePage(storeId, 'orders/new')}
+          >
+            {orderText.newOrder}
+          </Button>
+        </Group>
+      </SellerPageHeader>
       {query.isPending && <Pending />}
       <ErrorNotice error={query.error} />
       {query.data?.orders.length === 0 && <Empty />}
       {query.data && query.data.orders.length > 0 && (
         <Paper withBorder>
-          <SellerTable minWidth={610}>
+          <SellerTable
+            minWidth={735}
+            scroll={{ label: labels.orders, maxHeight: 'min(40rem, 66dvh)' }}
+          >
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{labels.orderCode}</Table.Th>
+                <Table.Th>{orderText.orderChannel}</Table.Th>
                 <Table.Th>{labels.date}</Table.Th>
                 <Table.Th>{labels.orderStatus}</Table.Th>
+                <Table.Th>{orderText.paymentTitle}</Table.Th>
                 <Table.Th ta="right">{labels.total}</Table.Th>
               </Table.Tr>
             </Table.Thead>
@@ -54,6 +76,7 @@ export function OrdersScreen({ storeId }: { storeId: string }) {
                       {order.code}
                     </Text>
                   </Table.Td>
+                  <Table.Td>{orderText.channels[order.channel]}</Table.Td>
                   <Table.Td>
                     {new Date(order.createdAt).toLocaleString('vi-VN')}
                   </Table.Td>
@@ -61,6 +84,9 @@ export function OrdersScreen({ storeId }: { storeId: string }) {
                     <Badge variant="light">
                       {labels.orderStatuses[order.status]}
                     </Badge>
+                  </Table.Td>
+                  <Table.Td>
+                    {orderText.paymentStatuses[order.paymentStatus]}
                   </Table.Td>
                   <Table.Td
                     ta="right"
@@ -93,98 +119,6 @@ export function OrdersScreen({ storeId }: { storeId: string }) {
           {labels.next}
         </Button>
       </Group>
-    </Stack>
-  );
-}
-
-export function OrderDetails({
-  storeId,
-  orderId,
-}: {
-  storeId: string;
-  orderId: string;
-}) {
-  const query = useStoreData<OrderDetail>(storeId, `/orders/${orderId}`);
-  const order = query.data;
-
-  return (
-    <Stack
-      gap="md"
-      maw={1040}
-    >
-      <SellerPageHeader title={order?.code ?? labels.orders}>
-        <Button
-          component={Link}
-          href={storePage(storeId, 'orders')}
-          variant="subtle"
-        >
-          {labels.back}
-        </Button>
-      </SellerPageHeader>
-      {query.isPending && <Pending />}
-      <ErrorNotice error={query.error} />
-      {order && (
-        <Paper withBorder>
-          <Stack>
-            <Group
-              justify="space-between"
-              p="md"
-              className="border-b border-slate-200"
-            >
-              <Badge variant="light">
-                {labels.orderStatuses[order.status]}
-              </Badge>
-              <Text fw={700}>
-                {labels.total} {money(order.totalAmount)}
-              </Text>
-            </Group>
-            <SellerTable minWidth={460}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>{labels.productName}</Table.Th>
-                  <Table.Th>{labels.unit}</Table.Th>
-                  <Table.Th>{labels.quantity}</Table.Th>
-                  <Table.Th ta="right">{labels.total}</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {order.orderItems.map((item) => (
-                  <Table.Tr key={item.id}>
-                    <Table.Td>
-                      {item.productName} · {item.sku}
-                    </Table.Td>
-                    <Table.Td>{item.unitName}</Table.Td>
-                    <Table.Td>{item.quantity}</Table.Td>
-                    <Table.Td
-                      ta="right"
-                      className="tabular-nums"
-                    >
-                      {money(item.lineTotal)}
-                    </Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </SellerTable>
-            {order.payments.length > 0 && (
-              <Stack
-                gap={4}
-                p="md"
-                className="border-t border-slate-200"
-              >
-                {order.payments.map((payment) => (
-                  <Text
-                    key={payment.id}
-                    size="sm"
-                    fw={600}
-                  >
-                    {labels.received} {money(payment.amount)}
-                  </Text>
-                ))}
-              </Stack>
-            )}
-          </Stack>
-        </Paper>
-      )}
     </Stack>
   );
 }
