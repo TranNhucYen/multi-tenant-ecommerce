@@ -29,6 +29,7 @@ import {
   CheckoutCartDto,
   CreateManualOrderDto,
   CreatePosOrderDto,
+  QuotePosOrderDto,
   RecordCancellationRefundDto,
   UpdateOrderStatusDto,
 } from './dto/order.dto';
@@ -83,6 +84,22 @@ export class OrdersController {
       actorId: request.authUser.id,
       data,
     });
+  }
+
+  @Get('pos/payment-methods')
+  @RequirePermissions('order:create', 'payment:record')
+  listPosPaymentMethods(@Param('storeId', storeIdPipe) storeId: bigint) {
+    return this.orders.listPosPaymentMethods(storeId);
+  }
+
+  @Post('pos/quote')
+  @HttpCode(200)
+  @RequirePermissions('order:create', 'payment:record')
+  quotePos(
+    @Param('storeId', storeIdPipe) storeId: bigint,
+    @Body() data: QuotePosOrderDto,
+  ) {
+    return this.orders.quotePos(storeId, data);
   }
 
   @Post('pos')
