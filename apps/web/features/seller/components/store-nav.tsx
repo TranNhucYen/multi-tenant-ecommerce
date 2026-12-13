@@ -3,6 +3,7 @@
 import { NavLink, Stack, Text } from '@mantine/core';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { promotionLabels } from '@/features/promotions/labels';
 import { storePage } from '../api/client';
 import { sellerLabels as labels } from '../constants/labels';
 
@@ -12,6 +13,7 @@ const groups = [
     links: [
       ['pos', labels.pos],
       ['orders', labels.orders],
+      ['promotions', promotionLabels.title],
     ],
   },
   {

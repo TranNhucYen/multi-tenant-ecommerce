@@ -4,6 +4,7 @@ import {
   Alert,
   Badge,
   Button,
+  Checkbox,
   Group,
   NumberInput,
   Paper,
@@ -16,6 +17,14 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { SellerPageHeader } from '@/features/seller/components/page-header';
+import { SellerScrollArea } from '@/features/seller/components/seller-scroll-area';
+import {
+  minorAmount,
+  moneyPattern,
+  promotionCodes,
+} from '@/features/orders/api';
+import { orderLabels as orderText } from '@/features/orders/labels';
+import { promotionLabels } from '@/features/promotions/labels';
 import { useRef, useState } from 'react';
 import {
   money,
@@ -52,7 +61,10 @@ type Checkout = {
   expectedTotal: string;
   items: { variantUnitId: string; quantity: number }[];
   payments: { paymentMethodId: string; amount: string }[];
+  codes: string[];
+  issueInvoice: boolean;
 };
+type SplitLine = { id: number; method: string | null; amount: string };
 
 const productsPath = '/products';
 const ordersPath = '/orders';
@@ -62,6 +74,11 @@ export function PosScreen({ storeId }: { storeId: string }) {
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
   const [selectedMethod, setSelectedMethod] = useState<string | null>(null);
+  const [codes, setCodes] = useState('');
+  const [issueInvoice, setIssueInvoice] = useState(false);
+  const [split, setSplit] = useState<SplitLine[]>([]);
+  const nextSplitId = useRef(1);
+  const addedSplit = useRef<number | undefined>(undefined);
   const [uncertain, setUncertain] = useState<Checkout>();
   const [quoteChanged, setQuoteChanged] = useState(false);
   const submitting = useRef(false);
@@ -72,24 +89,36 @@ export function PosScreen({ storeId }: { storeId: string }) {
     storeId,
     `${posPath}/payment-methods`,
   );
-  const cash = methods.data?.filter(({ type }) => type === 'cash') ?? [];
+  const availableMethods =
+    methods.data?.filter(({ type }) => type !== 'cod') ?? [];
   const method =
-    cash.find(({ id }) => id === selectedMethod)?.id ?? cash[0]?.id;
+    availableMethods.find(({ id }) => id === selectedMethod)?.id ??
+    availableMethods.find(({ type }) => type === 'cash')?.id ??
+    availableMethods[0]?.id;
+  const methodOptions = availableMethods.map(({ id, name }) => ({
+    value: id,
+    label: name,
+  }));
   const itemPayload = cart.map(({ variantUnitId, quantity }) => ({
     variantUnitId,
     quantity,
   }));
   const quote = useMutation({
-    mutationFn: (items: Checkout['items']) =>
-      sellerApi<PosQuote>(storePath(storeId, `${posPath}/quote`), 'POST', {
-        items,
-      }),
+    mutationFn: (payload: Pick<Checkout, 'items' | 'codes'>) =>
+      sellerApi<PosQuote>(
+        storePath(storeId, `${posPath}/quote`),
+        'POST',
+        payload,
+      ),
   });
   const sale = useMutation({
     mutationFn: (checkout: Checkout) =>
       sellerApi<OrderDetail>(storePath(storeId, posPath), 'POST', checkout),
     onSuccess: async () => {
       setCart([]);
+      setCodes('');
+      setSplit([]);
+      setIssueInvoice(false);
       setUncertain(undefined);
       setQuoteChanged(false);
       await Promise.all([
@@ -150,6 +179,7 @@ export function PosScreen({ storeId }: { storeId: string }) {
     quote.reset();
     sale.reset();
     setQuoteChanged(false);
+    setSplit([]);
     setCart(next);
   }
 
@@ -177,21 +207,62 @@ export function PosScreen({ storeId }: { storeId: string }) {
     sale.mutate(payload);
   }
 
+  function changeSplit(
+    id: number,
+    changes: Partial<Pick<SplitLine, 'method' | 'amount'>>,
+  ) {
+    setSplit((current) =>
+      current.map((line) => (line.id === id ? { ...line, ...changes } : line)),
+    );
+  }
+
+  function appendSplit() {
+    const line: SplitLine = {
+      id: nextSplitId.current++,
+      method: null,
+      amount: '',
+    };
+    addedSplit.current = line.id;
+    setSplit((current) => [...current, line]);
+  }
+
+  const total = quote.data?.totalAmount;
+  const freeOrder = total !== undefined && minorAmount(total) === 0n;
+  const splitTotal = split.reduce(
+    (sum, { amount }) => sum + (minorAmount(amount) ?? 0n),
+    0n,
+  );
+  const validSplit =
+    split.length >= 2 &&
+    split.every(
+      (line) =>
+        methodOptions.some(({ value }) => value === line.method) &&
+        (minorAmount(line.amount) ?? 0n) > 0n,
+    ) &&
+    new Set(split.map((line) => line.method)).size === split.length &&
+    total !== undefined &&
+    minorAmount(total) === splitTotal;
+  const canConfirm = freeOrder || (split.length ? validSplit : Boolean(method));
+
   function confirm() {
-    const total = quote.data?.totalAmount;
-    if (total === undefined) return;
-    const free = !/[1-9]/.test(total);
-    if (!free && !method) return;
+    if (total === undefined || !canConfirm) return;
+    const payments = freeOrder
+      ? []
+      : split.length
+        ? split.map((line) => ({
+            paymentMethodId: line.method!,
+            amount: line.amount,
+          }))
+        : [{ paymentMethodId: method!, amount: total }];
     checkout({
       requestId: crypto.randomUUID(),
       expectedTotal: total,
       items: itemPayload,
-      payments: free ? [] : [{ paymentMethodId: method!, amount: total }],
+      payments,
+      codes: promotionCodes(codes),
+      issueInvoice,
     });
   }
-
-  const freeOrder =
-    quote.data !== undefined && !/[1-9]/.test(quote.data.totalAmount);
 
   return (
     <Stack gap="md">
@@ -216,7 +287,7 @@ export function PosScreen({ storeId }: { storeId: string }) {
           <Group justify="space-between">
             <Text>
               {sale.data.code} · {labels.received}{' '}
-              {money(sale.data.payments[0]?.amount ?? '0')}
+              {money(sale.data.totalAmount)}
             </Text>
             <Button
               component={Link}
@@ -424,7 +495,7 @@ export function PosScreen({ storeId }: { storeId: string }) {
             {quoteChanged && (
               <Alert color="yellow">{labels.quoteChanged}</Alert>
             )}
-            {methods.isSuccess && cash.length === 0 && (
+            {methods.isSuccess && availableMethods.length === 0 && (
               <Alert color="yellow">
                 <Stack gap="xs">
                   <Text>{labels.paymentMissing}</Text>
@@ -438,6 +509,20 @@ export function PosScreen({ storeId }: { storeId: string }) {
                 </Stack>
               </Alert>
             )}
+            {cart.length > 0 && (
+              <TextInput
+                label={promotionLabels.codeInput}
+                description={promotionLabels.codesHint}
+                value={codes}
+                disabled={busy}
+                onChange={(event) => {
+                  setCodes(event.currentTarget.value);
+                  quote.reset();
+                  sale.reset();
+                  setSplit([]);
+                }}
+              />
+            )}
             {!quote.data && (
               <Button
                 mih={44}
@@ -446,7 +531,10 @@ export function PosScreen({ storeId }: { storeId: string }) {
                 onClick={() => {
                   setQuoteChanged(false);
                   sale.reset();
-                  quote.mutate(itemPayload);
+                  quote.mutate({
+                    items: itemPayload,
+                    codes: promotionCodes(codes),
+                  });
                 }}
               >
                 {labels.review}
@@ -482,33 +570,162 @@ export function PosScreen({ storeId }: { storeId: string }) {
                     </Text>
                   </Group>
                 </Stack>
-                {!freeOrder && (
-                  <Select
-                    label={labels.paymentMethods}
-                    value={method ?? null}
-                    onChange={setSelectedMethod}
-                    data={cash.map(({ id, name }) => ({
-                      value: id,
-                      label: name,
-                    }))}
-                    allowDeselect={false}
-                    disabled={busy}
-                  />
-                )}
+                {!freeOrder &&
+                  (split.length ? (
+                    <Stack gap="xs">
+                      <Text
+                        size="xs"
+                        c="dimmed"
+                      >
+                        {orderText.splitHint}
+                      </Text>
+                      <SellerScrollArea
+                        label={orderText.split}
+                        maxHeight="min(20rem, 42dvh)"
+                      >
+                        <Stack gap="sm">
+                          {split.map((line) => (
+                            <Stack
+                              key={line.id}
+                              gap={4}
+                              ref={(row) => {
+                                if (row && addedSplit.current === line.id) {
+                                  row.scrollIntoView({ block: 'nearest' });
+                                  addedSplit.current = undefined;
+                                }
+                              }}
+                            >
+                              <Select
+                                label={labels.paymentMethods}
+                                value={line.method}
+                                data={methodOptions}
+                                disabled={busy}
+                                onChange={(value) =>
+                                  changeSplit(line.id, { method: value })
+                                }
+                              />
+                              <Group align="end">
+                                <TextInput
+                                  label={orderText.amount}
+                                  inputMode="decimal"
+                                  pattern={moneyPattern}
+                                  value={line.amount}
+                                  disabled={busy}
+                                  flex={1}
+                                  onChange={(event) =>
+                                    changeSplit(line.id, {
+                                      amount: event.currentTarget.value,
+                                    })
+                                  }
+                                />
+                                {split.length > 2 && (
+                                  <Button
+                                    variant="subtle"
+                                    color="red"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      setSplit(
+                                        split.filter(
+                                          ({ id }) => id !== line.id,
+                                        ),
+                                      )
+                                    }
+                                  >
+                                    {labels.remove}
+                                  </Button>
+                                )}
+                              </Group>
+                            </Stack>
+                          ))}
+                        </Stack>
+                      </SellerScrollArea>
+                      <Group gap="xs">
+                        <Button
+                          size="xs"
+                          variant="light"
+                          disabled={
+                            busy ||
+                            split.length >= Math.min(20, methodOptions.length)
+                          }
+                          onClick={appendSplit}
+                        >
+                          {orderText.addPayment}
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="subtle"
+                          disabled={busy}
+                          onClick={() => setSplit([])}
+                        >
+                          {orderText.single}
+                        </Button>
+                      </Group>
+                    </Stack>
+                  ) : (
+                    <>
+                      <Select
+                        label={labels.paymentMethods}
+                        value={method ?? null}
+                        onChange={setSelectedMethod}
+                        data={methodOptions}
+                        allowDeselect={false}
+                        disabled={busy}
+                      />
+                      {methodOptions.length > 1 && (
+                        <Button
+                          size="xs"
+                          variant="subtle"
+                          disabled={busy}
+                          onClick={() => {
+                            const other = methodOptions.find(
+                              ({ value }) => value !== method,
+                            );
+                            setSplit([
+                              {
+                                id: nextSplitId.current++,
+                                method: method ?? null,
+                                amount: '',
+                              },
+                              {
+                                id: nextSplitId.current++,
+                                method: other?.value ?? null,
+                                amount: '',
+                              },
+                            ]);
+                          }}
+                        >
+                          {orderText.split}
+                        </Button>
+                      )}
+                    </>
+                  ))}
+                <Checkbox
+                  label={orderText.issueInvoice}
+                  checked={issueInvoice}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setIssueInvoice(event.currentTarget.checked)
+                  }
+                />
                 {uncertain && (
                   <Alert color="yellow">{labels.uncertainOrder}</Alert>
                 )}
                 <Button
                   mih={44}
                   loading={sale.isPending}
-                  disabled={!uncertain && !freeOrder && !method}
+                  disabled={!uncertain && !canConfirm}
                   onClick={() => (uncertain ? checkout(uncertain) : confirm())}
                 >
                   {uncertain
                     ? labels.retryOrder
                     : freeOrder
                       ? labels.confirmFreeOrder
-                      : labels.confirmPayment}
+                      : !split.length &&
+                          availableMethods.some(
+                            ({ id, type }) => id === method && type === 'cash',
+                          )
+                        ? labels.confirmPayment
+                        : orderText.confirmCollection}
                 </Button>
               </Stack>
             )}
