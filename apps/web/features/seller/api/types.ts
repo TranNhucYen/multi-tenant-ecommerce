@@ -58,12 +58,25 @@ export interface Order {
   id: string;
   code: string;
   totalAmount: string;
+  channel: 'online' | 'pos' | 'manual';
+  paymentStatus: PaymentStatus;
   status: 'pending' | 'confirmed' | 'processing' | 'completed' | 'cancelled';
   createdAt: string;
 }
 
 export interface OrderDetail extends Order {
-  payments: { id: string; amount: string }[];
+  receiverName: string | null;
+  receiverPhone: string | null;
+  shippingAddress: string | null;
+  note: string | null;
+  orderStatusLogs: {
+    id: string;
+    status: Order['status'];
+    note: string | null;
+    createdAt: string;
+  }[];
+  payments: OrderPayment[];
+  salesInvoices: SalesInvoice[];
   orderItems: {
     id: string;
     sku: string;
@@ -72,6 +85,35 @@ export interface OrderDetail extends Order {
     quantity: number;
     lineTotal: string;
   }[];
+}
+
+export type PaymentStatus = 'unpaid' | 'partial' | 'paid' | 'refunded';
+
+export interface OrderPayment {
+  id: string;
+  amount: string;
+  paidAt: string;
+  paymentMethodId: string;
+  note: string | null;
+}
+
+export interface OrderPaymentSummary {
+  paidAmount: string;
+  remainingAmount: string | null;
+  paymentStatus: PaymentStatus;
+  payments: OrderPayment[];
+}
+
+export interface SalesInvoice {
+  id: string;
+  code: string;
+  status: 'issued' | 'voided';
+  totalAmount: string;
+  issuedAt: string;
+  sellerName: string;
+  sellerAddress: string | null;
+  sellerPhone: string | null;
+  sellerTaxCode: string | null;
 }
 
 export interface OrderPage {
