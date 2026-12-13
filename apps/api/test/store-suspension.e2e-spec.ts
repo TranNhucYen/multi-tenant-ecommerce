@@ -369,6 +369,19 @@ describeWithDatabase('Suspended store policy (PostgreSQL)', () => {
       .set(f.auth)
       .send(cod)
       .expect(201, receipt.body as object);
+    const orderAfterSettlement = await api()
+      .get(deliveredPath)
+      .set(f.auth)
+      .expect(200);
+    expect(orderAfterSettlement.body).toMatchObject({
+      paymentStatus: 'paid',
+      payments: expect.arrayContaining([
+        expect.objectContaining({
+          amount: '60',
+          note: `COD settlement for shipment ${shipmentId} | ${cod.requestId} | ${cod.evidence}`,
+        }),
+      ]),
+    });
     await expect(
       prisma.payment.count({
         where: { storeId: f.store.id, orderId: deliveredOrder.id },

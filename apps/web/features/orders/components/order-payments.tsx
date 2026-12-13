@@ -132,7 +132,7 @@ export function OrderPayments({
                           className="[overflow-wrap:anywhere]"
                         >
                           {payment.note.replace(
-                            /^(?:Order payment|COD settlement for shipment [0-9]+) [0-9a-f-]{36} \| /,
+                            /^(?:Order payment |COD settlement for shipment [0-9]+ \| )[0-9a-f-]{36} \| /,
                             '',
                           )}
                         </Text>

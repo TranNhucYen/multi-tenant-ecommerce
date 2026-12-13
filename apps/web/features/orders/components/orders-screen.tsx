@@ -72,6 +72,7 @@ export function OrdersScreen({ storeId }: { storeId: string }) {
                       href={storePage(storeId, `orders/${order.id}`)}
                       c="teal.8"
                       fw={600}
+                      td="underline"
                     >
                       {order.code}
                     </Text>

@@ -4,6 +4,7 @@ import { NavLink, Stack, Text } from '@mantine/core';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { promotionLabels } from '@/features/promotions/labels';
+import { shippingLabels } from '@/features/shipping/labels';
 import { storePage } from '../api/client';
 import { sellerLabels as labels } from '../constants/labels';
 
@@ -25,7 +26,10 @@ const groups = [
   },
   {
     title: labels.settingsNavigation,
-    links: [['settings/payment-methods', labels.paymentMethods]],
+    links: [
+      ['settings/payment-methods', labels.paymentMethods],
+      ['settings/shipping-carriers', shippingLabels.carriers],
+    ],
   },
 ] as const;
 
