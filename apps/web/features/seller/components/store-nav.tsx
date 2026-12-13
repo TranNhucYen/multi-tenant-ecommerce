@@ -1,0 +1,79 @@
+'use client';
+
+import { NavLink, Stack, Text } from '@mantine/core';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { storePage } from '../api/client';
+import { sellerLabels as labels } from '../constants/labels';
+
+const groups = [
+  {
+    title: labels.salesNavigation,
+    links: [
+      ['pos', labels.pos],
+      ['orders', labels.orders],
+    ],
+  },
+  {
+    title: labels.catalogNavigation,
+    links: [
+      ['products', labels.products],
+      ['categories', labels.categories],
+    ],
+  },
+  {
+    title: labels.settingsNavigation,
+    links: [['settings/payment-methods', labels.paymentMethods]],
+  },
+] as const;
+
+export function StoreNav({
+  storeId,
+  onSelect,
+}: {
+  storeId: string;
+  onSelect: () => void;
+}) {
+  const pathname = usePathname();
+  return (
+    <Stack
+      gap="lg"
+      p="md"
+    >
+      {groups.map(({ title, links }) => (
+        <Stack
+          key={title}
+          gap={4}
+        >
+          <Text
+            px="sm"
+            c="gray.7"
+            size={title === labels.salesNavigation ? 'sm' : 'xs'}
+            fw={title === labels.salesNavigation ? 800 : 650}
+          >
+            {title}
+          </Text>
+          {links.map(([section, label]) => {
+            const href = storePage(storeId, section);
+            const active = pathname === href || pathname.startsWith(`${href}/`);
+            return (
+              <NavLink
+                key={section}
+                component={Link}
+                href={href}
+                label={label}
+                active={active}
+                onClick={onSelect}
+                aria-current={active ? 'page' : undefined}
+                variant="subtle"
+                bdrs="sm"
+                px="sm"
+                mih={44}
+              />
+            );
+          })}
+        </Stack>
+      ))}
+    </Stack>
+  );
+}

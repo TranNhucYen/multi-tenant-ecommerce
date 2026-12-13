@@ -12,7 +12,10 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { readReturnInspection } from '../shipping/shipment-return-inspection';
 import { RETURN_INSPECTION_PREFIX } from '../shipping/shipping.constants';
-import { assertActivePaymentMethod } from '../stores/assert-active-payment-method';
+import {
+  assertActivePaymentMethod,
+  listActivePaymentMethods,
+} from '../stores/assert-active-payment-method';
 import {
   assertActiveStore,
   assertActiveStoreStatus,
@@ -24,6 +27,7 @@ import type {
   CheckoutCartDto,
   CreateManualOrderDto,
   CreatePosOrderDto,
+  QuotePosOrderDto,
   RecordCancellationRefundDto,
   UpdateOrderStatusDto,
 } from './dto/order.dto';
@@ -94,6 +98,48 @@ export class OrdersService {
 
   async get(storeId: bigint, orderId: bigint) {
     return toOrderDetail(await getOrder(this.prisma, storeId, orderId));
+  }
+
+  listPosPaymentMethods(storeId: bigint) {
+    return listActivePaymentMethods(this.prisma, storeId);
+  }
+
+  async quotePos(storeId: bigint, data: QuotePosOrderDto) {
+    return this.prisma.$transaction(async (tx) => {
+      await assertActiveStore(tx, storeId);
+      const { currencyCode } = await getSettings(tx, storeId);
+      const items = await loadSellingUnits(
+        tx,
+        storeId,
+        data.items.map(({ variantUnitId, quantity }) => ({
+          variantUnitId: BigInt(variantUnitId),
+          quantity,
+        })),
+        false,
+      );
+      const quantities = getOrderQuantities(items);
+      const levels = await tx.inventoryLevel.findMany({
+        where: { storeId, variantId: { in: [...quantities.keys()] } },
+        select: { variantId: true, quantity: true },
+      });
+      assertStock(
+        quantities,
+        new Map(levels.map(({ variantId, quantity }) => [variantId, quantity])),
+      );
+      const pricing = await priceOrderItems(
+        tx,
+        storeId,
+        data.codes,
+        items,
+        currencyCode,
+      );
+      return {
+        subtotal: pricing.subtotal.toString(),
+        discountAmount: pricing.subtotal.sub(pricing.merchandiseTotal).toString(),
+        totalAmount: pricing.merchandiseTotal.toString(),
+        currencyCode,
+      };
+    });
   }
 
   async getCart(storeId: bigint, customerId: bigint) {
@@ -220,23 +266,14 @@ export class OrdersService {
           lines,
           channel === 'online',
         );
-        const quantities = groupBaseQuantities(
-          items.map(({ variant, baseQuantity }) => ({
-            variantId: variant.id,
-            baseQuantity,
-          })),
-        );
+        const quantities = getOrderQuantities(items);
         assertStock(quantities, levels);
 
-        const pricing = await priceOrder(
+        const pricing = await priceOrderItems(
           tx,
           storeId,
           data.codes,
-          items.map(({ product, unit, quantity }) => ({
-            productId: product.id,
-            unitPrice: unit.price,
-            quantity,
-          })),
+          items,
           settings.currencyCode,
         );
         const shippingFee = new Prisma.Decimal(data.shippingFee);
@@ -258,6 +295,13 @@ export class OrdersService {
             'Customer address not found in this store',
           );
         const totalAmount = pricing.merchandiseTotal.add(shippingFee);
+        if (
+          input.channel === 'pos' &&
+          input.data.expectedTotal !== undefined &&
+          !totalAmount.eq(input.data.expectedTotal)
+        ) {
+          throw new ConflictException('POS order total changed');
+        }
         const status: OrderStatu =
           channel === 'pos' || (channel === 'manual' && input.data.completed)
             ? 'completed'
@@ -630,6 +674,37 @@ async function recordPosPayments(
   if (received.gt(0)) {
     await writePaymentStatus(tx, order, received);
   }
+}
+
+type SellingItems = Awaited<ReturnType<typeof loadSellingUnits>>;
+
+function getOrderQuantities(items: SellingItems) {
+  return groupBaseQuantities(
+    items.map(({ variant, baseQuantity }) => ({
+      variantId: variant.id,
+      baseQuantity,
+    })),
+  );
+}
+
+function priceOrderItems(
+  tx: Prisma.TransactionClient,
+  storeId: bigint,
+  codes: string[],
+  items: SellingItems,
+  currencyCode: string,
+) {
+  return priceOrder(
+    tx,
+    storeId,
+    codes,
+    items.map(({ product, unit, quantity }) => ({
+      productId: product.id,
+      unitPrice: unit.price,
+      quantity,
+    })),
+    currencyCode,
+  );
 }
 
 function toOrderResponse(order: Order) {

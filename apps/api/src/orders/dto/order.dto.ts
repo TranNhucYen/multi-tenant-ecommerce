@@ -40,6 +40,10 @@ const checkout = {
 
 const staffCheckout = { ...checkout, shippingFee: money.default('0') };
 
+export class QuotePosOrderDto extends createZodDto(
+  z.strictObject({ items, codes: checkout.codes }),
+) {}
+
 export class AddCartItemDto extends createZodDto(item) {}
 
 export class CheckoutCartDto extends createZodDto(
@@ -64,6 +68,7 @@ export class CreatePosOrderDto extends createZodDto(
     ...staffCheckout,
     customerId: id.optional(),
     items,
+    expectedTotal: money.optional(),
     payments: z
       .array(
         z.strictObject({
