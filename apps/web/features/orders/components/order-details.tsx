@@ -12,6 +12,8 @@ import {
 } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
+import { OrderSalesReturns } from '@/features/sales-returns/components/order-sales-returns';
+import { OrderShipping } from '@/features/shipping/components/order-shipping';
 import { money, storePage } from '@/features/seller/api/client';
 import type { OrderDetail } from '@/features/seller/api/types';
 import { SellerPageHeader } from '@/features/seller/components/page-header';
@@ -44,10 +46,28 @@ export function OrderDetails({
   const order = orderQuery.data;
   const refresh = () =>
     Promise.all(
-      ['/orders', endpoint, `${endpoint}/payments`, '/products'].map((path) =>
+      [
+        '/orders',
+        endpoint,
+        `${endpoint}/payments`,
+        `${endpoint}/shipments`,
+        `${endpoint}/sales-returns`,
+        '/products',
+      ].map((path) =>
         client.invalidateQueries({ queryKey: storeQueryKey(storeId, path) }),
       ),
     );
+  const refreshReturns = () =>
+    Promise.all([
+      refresh(),
+      client.invalidateQueries({
+        predicate: ({ queryKey }) =>
+          queryKey[0] === 'seller' &&
+          queryKey[1] === storeId &&
+          typeof queryKey[2] === 'string' &&
+          queryKey[2].startsWith(`${endpoint}/sales-returns/`),
+      }),
+    ]);
 
   return (
     <Stack gap="md">
@@ -133,6 +153,16 @@ export function OrderDetails({
                 </Table.Tbody>
               </SellerTable>
             </Paper>
+            <OrderShipping
+              storeId={storeId}
+              order={order}
+              refresh={refresh}
+            />
+            <OrderSalesReturns
+              storeId={storeId}
+              order={order}
+              refresh={refreshReturns}
+            />
             <Paper
               withBorder
               p="md"

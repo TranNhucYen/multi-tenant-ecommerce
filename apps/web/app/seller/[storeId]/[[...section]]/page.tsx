@@ -14,6 +14,7 @@ import { PosScreen } from '@/features/pos/components/pos-screen';
 import { PromotionDetails } from '@/features/promotions/components/promotion-details';
 import { PromotionForm } from '@/features/promotions/components/promotion-form';
 import { PromotionsScreen } from '@/features/promotions/components/promotions-screen';
+import { CarriersScreen } from '@/features/shipping/components/carriers-screen';
 
 export default async function StorePage({
   params,
@@ -32,6 +33,8 @@ export default async function StorePage({
       return <ProductForm storeId={storeId} />;
     case 'settings/payment-methods':
       return <PaymentsScreen storeId={storeId} />;
+    case 'settings/shipping-carriers':
+      return <CarriersScreen storeId={storeId} />;
     case 'pos':
       return (
         <PosScreen

@@ -68,6 +68,7 @@ export interface OrderDetail extends Order {
   receiverName: string | null;
   receiverPhone: string | null;
   shippingAddress: string | null;
+  shippingFee: string;
   note: string | null;
   orderStatusLogs: {
     id: string;
@@ -79,6 +80,8 @@ export interface OrderDetail extends Order {
   salesInvoices: SalesInvoice[];
   orderItems: {
     id: string;
+    variantId: string;
+    baseQuantity: number;
     sku: string;
     productName: string;
     unitName: string;
