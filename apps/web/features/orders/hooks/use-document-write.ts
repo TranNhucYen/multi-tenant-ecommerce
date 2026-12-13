@@ -9,20 +9,20 @@ import {
 } from '@/features/seller/api/client';
 import { isUncertainWrite } from '../api';
 
-export function useDocumentWrite(
+export function useDocumentWrite<Result = unknown>(
   storeId: string,
   endpoint: string,
-  method: 'POST' | 'PATCH',
+  method: 'POST' | 'PATCH' | 'PUT',
   refresh: () => Promise<unknown>,
-  complete?: () => void,
+  complete?: (result: Result) => void,
 ) {
   const inFlight = useRef(false);
   const mutation = useMutation({
     mutationFn: (data: object) =>
-      sellerApi(storePath(storeId, endpoint), method, data),
-    onSuccess: async () => {
+      sellerApi<Result>(storePath(storeId, endpoint), method, data),
+    onSuccess: async (result) => {
       await refresh();
-      complete?.();
+      complete?.(result);
     },
     onError: async (error) => {
       if (

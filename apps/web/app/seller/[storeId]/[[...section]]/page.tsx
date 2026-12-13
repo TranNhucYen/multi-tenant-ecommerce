@@ -1,6 +1,13 @@
 import { notFound, redirect } from 'next/navigation';
 import { storePage } from '@/features/seller/api/client';
 import { CategoriesScreen } from '@/features/categories/components/categories-screen';
+import {
+  InventoryScreen,
+  LowStockScreen,
+} from '@/features/inventory/components/inventory-screen';
+import { StockCheckScreen } from '@/features/inventory/components/stock-check-detail';
+import { StockChecksScreen } from '@/features/inventory/components/stock-checks-screen';
+import { VariantInventory } from '@/features/inventory/components/variant-inventory';
 import { PaymentsScreen } from '@/features/payment-methods/components/payments-screen';
 import { ProductForm } from '@/features/products/components/product-form';
 import { ProductsScreen } from '@/features/products/components/products-screen';
@@ -14,6 +21,12 @@ import { PosScreen } from '@/features/pos/components/pos-screen';
 import { PromotionDetails } from '@/features/promotions/components/promotion-details';
 import { PromotionForm } from '@/features/promotions/components/promotion-form';
 import { PromotionsScreen } from '@/features/promotions/components/promotions-screen';
+import { PurchaseDocumentForm } from '@/features/purchasing/components/purchase-document-form';
+import { PurchaseInvoiceDetail } from '@/features/purchasing/components/purchase-invoices';
+import { PurchaseList } from '@/features/purchasing/components/purchase-list';
+import { PurchaseOrderDetail } from '@/features/purchasing/components/purchase-order-detail';
+import { PurchaseReturnDetail } from '@/features/purchasing/components/purchase-return-detail';
+import { SuppliersScreen } from '@/features/purchasing/components/suppliers-screen';
 import { CarriersScreen } from '@/features/shipping/components/carriers-screen';
 
 export default async function StorePage({
@@ -62,7 +75,97 @@ export default async function StorePage({
       return <PromotionsScreen storeId={storeId} />;
     case 'promotions/new':
       return <PromotionForm storeId={storeId} />;
+    case 'inventory':
+      return <InventoryScreen storeId={storeId} />;
+    case 'inventory/low-stock':
+      return (
+        <LowStockScreen
+          key={storeId}
+          storeId={storeId}
+        />
+      );
+    case 'stock-checks':
+      return (
+        <StockChecksScreen
+          key={storeId}
+          storeId={storeId}
+        />
+      );
+    case 'suppliers':
+      return (
+        <SuppliersScreen
+          key={storeId}
+          storeId={storeId}
+        />
+      );
+    case 'purchase-orders':
+    case 'purchase-returns':
+      return (
+        <PurchaseList
+          storeId={storeId}
+          kind={path}
+        />
+      );
+    case 'purchase-orders/new':
+    case 'purchase-returns/new':
+      return (
+        <PurchaseDocumentForm
+          key={`${storeId}/${path}`}
+          storeId={storeId}
+          kind={
+            path === 'purchase-orders/new'
+              ? 'purchase-orders'
+              : 'purchase-returns'
+          }
+        />
+      );
     default:
+      if (section.length === 2 && /^[1-9]\d*$/.test(section[1]!)) {
+        const id = section[1]!;
+        const key = `${storeId}/${path}`;
+        switch (section[0]) {
+          case 'inventory':
+            return (
+              <VariantInventory
+                key={key}
+                storeId={storeId}
+                variantId={id}
+              />
+            );
+          case 'stock-checks':
+            return (
+              <StockCheckScreen
+                key={key}
+                storeId={storeId}
+                checkId={id}
+              />
+            );
+          case 'purchase-orders':
+            return (
+              <PurchaseOrderDetail
+                key={key}
+                storeId={storeId}
+                orderId={id}
+              />
+            );
+          case 'purchase-invoices':
+            return (
+              <PurchaseInvoiceDetail
+                key={key}
+                storeId={storeId}
+                invoiceId={id}
+              />
+            );
+          case 'purchase-returns':
+            return (
+              <PurchaseReturnDetail
+                key={key}
+                storeId={storeId}
+                returnId={id}
+              />
+            );
+        }
+      }
       if (
         section.length === 2 &&
         section[0] === 'orders' &&
