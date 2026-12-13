@@ -47,6 +47,11 @@ import {
 } from '../api';
 import { useOrderRequest } from '../hooks/use-order-request';
 import { orderLabels as orderText } from '../labels';
+import {
+  CustomerSelect,
+  useCustomerChoice,
+  type CustomerChoice,
+} from './customer-select';
 
 type CheckoutFields = {
   codes: string[];
@@ -184,6 +189,7 @@ function EntryPage({
     <Stack
       gap="md"
       maw={920}
+      mx="auto"
     >
       <SellerPageHeader title={title}>
         <Button
@@ -207,6 +213,7 @@ export function ManualOrderScreen({ storeId }: { storeId: string }) {
     '/orders/manual',
     openOrder,
   );
+  const [customer, setCustomer] = useCustomerChoice(storeId);
   const [rows, setRows] = useState([0]);
   const nextRow = useRef(1);
   const addedRow = useRef<number | undefined>(undefined);
@@ -214,7 +221,7 @@ export function ManualOrderScreen({ storeId }: { storeId: string }) {
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (request.pending || request.uncertain) return;
+    if (!customer || request.pending || request.uncertain) return;
     const data = new FormData(event.currentTarget);
     const items = rows.map((id) => ({
       variantUnitId: readField(data, `unit${id}`),
@@ -231,7 +238,7 @@ export function ManualOrderScreen({ storeId }: { storeId: string }) {
     if (!valid) return;
     request.submit({
       ...readCheckout(data),
-      customerId: readField(data, 'customerId'),
+      customerId: customer.id,
       completed: readField(data, 'completion') === 'completed',
       items,
     });
@@ -248,13 +255,11 @@ export function ManualOrderScreen({ storeId }: { storeId: string }) {
       >
         <form onSubmit={submit}>
           <Stack>
-            <TextInput
-              name="customerId"
-              label={orderText.customerId}
-              description={orderText.customerIdHint}
-              pattern={idPattern}
-              inputMode="numeric"
-              required
+            <CustomerSelect
+              storeId={storeId}
+              value={customer}
+              onChange={setCustomer}
+              disabled={request.pending || request.uncertain}
             />
             <Title
               order={2}
@@ -359,6 +364,7 @@ export function ManualOrderScreen({ storeId }: { storeId: string }) {
             ) : (
               <Button
                 type="submit"
+                disabled={!customer}
                 loading={request.pending}
               >
                 {orderText.newOrder}
@@ -372,7 +378,10 @@ export function ManualOrderScreen({ storeId }: { storeId: string }) {
 }
 
 export function CustomerCartScreen({ storeId }: { storeId: string }) {
-  const [customerId, setCustomerId] = useState('');
+  const [customer, setCustomer] = useCustomerChoice(storeId);
+  const [openedCustomer, setOpenedCustomer] = useState<CustomerChoice | null>(
+    null,
+  );
   return (
     <EntryPage
       title={orderText.customerCart}
@@ -385,30 +394,30 @@ export function CustomerCartScreen({ storeId }: { storeId: string }) {
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            setCustomerId(
-              readField(new FormData(event.currentTarget), 'customerId'),
-            );
+            if (customer) setOpenedCustomer(customer);
           }}
         >
-          <Group align="end">
-            <TextInput
-              name="customerId"
-              label={orderText.customerId}
-              description={orderText.customerIdHint}
-              pattern={idPattern}
-              inputMode="numeric"
-              required
-              flex={1}
+          <Stack>
+            <CustomerSelect
+              storeId={storeId}
+              value={customer}
+              onChange={setCustomer}
             />
-            <Button type="submit">{orderText.loadCart}</Button>
-          </Group>
+            <Button
+              type="submit"
+              disabled={!customer}
+              w="fit-content"
+            >
+              {orderText.loadCart}
+            </Button>
+          </Stack>
         </form>
       </Paper>
-      {customerId && (
+      {openedCustomer && (
         <CustomerCart
-          key={customerId}
+          key={openedCustomer.id}
           storeId={storeId}
-          customerId={customerId}
+          customer={openedCustomer}
         />
       )}
     </EntryPage>
@@ -417,11 +426,12 @@ export function CustomerCartScreen({ storeId }: { storeId: string }) {
 
 function CustomerCart({
   storeId,
-  customerId,
+  customer,
 }: {
   storeId: string;
-  customerId: string;
+  customer: CustomerChoice;
 }) {
+  const { id: customerId, fullName } = customer;
   const cartPath = `/customers/${customerId}/cart`;
   const client = useQueryClient();
   const cart = useStoreData<CartItem[]>(storeId, cartPath);
@@ -457,7 +467,7 @@ function CustomerCart({
           order={2}
           fz="lg"
         >
-          {orderText.customerId} {customerId}
+          {fullName ?? orderText.customerId + ' ' + customerId}
         </Title>
         <ErrorNotice error={cart.error ?? products.error ?? change.error} />
         {cart.isPending && <Pending />}

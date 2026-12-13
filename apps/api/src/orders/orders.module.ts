@@ -8,6 +8,7 @@ import { CartsController, OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
 import { SalesFinanceController } from './sales-finance.controller';
 import { SalesFinanceService } from './sales-finance.service';
+import { SellerCustomersController } from './seller-customers.controller';
 import { StorefrontAddressesController } from './storefront-addresses.controller';
 import { StorefrontCartController } from './storefront-cart.controller';
 
@@ -17,6 +18,7 @@ import { StorefrontCartController } from './storefront-cart.controller';
     OrdersController,
     CartsController,
     SalesFinanceController,
+    SellerCustomersController,
     StorefrontCartController,
     StorefrontAddressesController,
   ],
