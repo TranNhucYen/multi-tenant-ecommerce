@@ -3,7 +3,9 @@
 import { NavLink, Stack, Text } from '@mantine/core';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { inventoryLabels } from '@/features/inventory/labels';
 import { promotionLabels } from '@/features/promotions/labels';
+import { purchasingLabels } from '@/features/purchasing/labels';
 import { shippingLabels } from '@/features/shipping/labels';
 import { storePage } from '../api/client';
 import { sellerLabels as labels } from '../constants/labels';
@@ -22,6 +24,16 @@ const groups = [
     links: [
       ['products', labels.products],
       ['categories', labels.categories],
+    ],
+  },
+  {
+    title: inventoryLabels.navigation,
+    links: [
+      ['inventory', inventoryLabels.title],
+      ['stock-checks', inventoryLabels.checks],
+      ['suppliers', purchasingLabels.suppliers],
+      ['purchase-orders', purchasingLabels.orders],
+      ['purchase-returns', purchasingLabels.returns],
     ],
   },
   {
@@ -61,7 +73,11 @@ export function StoreNav({
           </Text>
           {links.map(([section, label]) => {
             const href = storePage(storeId, section);
-            const active = pathname === href || pathname.startsWith(`${href}/`);
+            const active =
+              pathname === href ||
+              pathname.startsWith(`${href}/`) ||
+              (section === 'purchase-orders' &&
+                pathname.startsWith(storePage(storeId, 'purchase-invoices/')));
             return (
               <NavLink
                 key={section}
