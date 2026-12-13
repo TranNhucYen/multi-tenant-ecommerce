@@ -66,8 +66,8 @@ export function StoreNav({
           <Text
             px="sm"
             c="gray.7"
-            size={title === labels.salesNavigation ? 'sm' : 'xs'}
-            fw={title === labels.salesNavigation ? 800 : 650}
+            size="sm"
+            fw={800}
           >
             {title}
           </Text>
@@ -88,6 +88,10 @@ export function StoreNav({
                 onClick={onSelect}
                 aria-current={active ? 'page' : undefined}
                 variant="subtle"
+                vars={() => ({
+                  root: { '--nl-bg': 'var(--nl-hover)' },
+                  children: {},
+                })}
                 bdrs="sm"
                 px="sm"
                 mih={44}
