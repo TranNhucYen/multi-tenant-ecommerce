@@ -31,6 +31,7 @@ export interface Product {
     id: string;
     name: string;
     sku: string;
+    costPrice: string;
     status: string;
     inventory: number;
     units: ProductUnit[];

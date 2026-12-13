@@ -1,5 +1,7 @@
 import { sellerStoreRoute } from '@/features/seller/api/route-handlers';
 
-export const POST = sellerStoreRoute(
+const handler = sellerStoreRoute(
   ({ storeId }) => `/stores/${storeId}/payment-methods`,
 );
+
+export { handler as GET, handler as POST };
