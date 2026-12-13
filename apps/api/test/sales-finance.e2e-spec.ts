@@ -119,6 +119,67 @@ describeWithDatabase('Sales finance (PostgreSQL)', () => {
     });
   }
 
+  it('quotes a POS sale, rejects stale totals, and records the accepted sale once', async () => {
+    const f = await fixture();
+    const { prisma } = database;
+    const { customerId, variantId, variantUnitId } = f.shoppers[0];
+    await prisma.customer.update({
+      where: { id: customerId },
+      data: { isDefault: true },
+    });
+    await prisma.paymentMethod.create({
+      data: { storeId: f.storeId, name: 'Inactive', type: 'cash', isActive: false },
+    });
+    const foreign = await fixture();
+    const path = `${f.storePath}/orders/pos`;
+    const items = [{ variantUnitId: variantUnitId.toString(), quantity: 2 }];
+    const quote = { items, codes: ['SAVE'] };
+    const getQuote = () => api().post(`${path}/quote`).set(f.auth).send(quote);
+    const checkout = (data: object) => api().post(path).set(f.auth).send(data);
+
+    const methods = await api().get(`${path}/payment-methods`).set(f.auth).expect(200);
+    expect(methods.body.map(({ id }: { id: string }) => id).sort()).toEqual(
+      [f.cashId, f.bankId].sort(),
+    );
+    await api().get(`${path}/payment-methods`).set(foreign.auth).expect(403);
+    await api().post(`${path}/quote`).set(foreign.auth).send(quote).expect(403);
+
+    await getQuote().expect(200, {
+      subtotal: '200000',
+      discountAmount: '10000',
+      totalAmount: '190000',
+      currencyCode: 'VND',
+    });
+    expect(await prisma.order.count({ where: { storeId: f.storeId } })).toBe(0);
+    expect(await prisma.promotionRedemption.count({ where: { storeId: f.storeId } })).toBe(0);
+
+    const payload = {
+      ...quote,
+      requestId: randomUUID(),
+      expectedTotal: '190000',
+      payments: [{ paymentMethodId: f.cashId, amount: '190000' }],
+    };
+    await prisma.variantUnit.update({ where: { id: variantUnitId }, data: { price: 110_000 } });
+    await checkout(payload).expect(409);
+    expect(await prisma.order.count({ where: { storeId: f.storeId } })).toBe(0);
+    const current = await getQuote().expect(200);
+    expect(current.body.totalAmount).toBe('210000');
+
+    const accepted = {
+      ...payload,
+      expectedTotal: '210000',
+      payments: [{ paymentMethodId: f.cashId, amount: '210000' }],
+    };
+    const first = await checkout(accepted).expect(201);
+    const replay = await checkout(accepted).expect(201);
+    expect(replay.body.id).toBe(first.body.id);
+    expect(first.body).toMatchObject({ totalAmount: '210000', paymentStatus: 'paid' });
+    expect(await prisma.payment.count({ where: { storeId: f.storeId } })).toBe(1);
+    expect(await prisma.inventoryLevel.findUnique({
+      where: { variantId, storeId: f.storeId },
+    })).toMatchObject({ quantity: 8 });
+  });
+
   it('records partial and final payments once and rejects overpayment during concurrent requests', async () => {
     const f = await fixture();
     const order = await createOrder(f);
