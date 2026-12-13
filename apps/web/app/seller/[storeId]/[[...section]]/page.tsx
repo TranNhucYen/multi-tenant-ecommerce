@@ -4,10 +4,12 @@ import { CategoriesScreen } from '@/features/categories/components/categories-sc
 import { PaymentsScreen } from '@/features/payment-methods/components/payments-screen';
 import { ProductForm } from '@/features/products/components/product-form';
 import { ProductsScreen } from '@/features/products/components/products-screen';
+import { OrderDetails } from '@/features/orders/components/order-details';
+import { OrdersScreen } from '@/features/orders/components/orders-screen';
 import {
-  OrderDetails,
-  OrdersScreen,
-} from '@/features/orders/components/orders-screen';
+  CustomerCartScreen,
+  ManualOrderScreen,
+} from '@/features/orders/components/order-entry';
 import { PosScreen } from '@/features/pos/components/pos-screen';
 
 export default async function StorePage({
@@ -36,6 +38,10 @@ export default async function StorePage({
       );
     case 'orders':
       return <OrdersScreen storeId={storeId} />;
+    case 'orders/new':
+      return <ManualOrderScreen storeId={storeId} />;
+    case 'orders/cart':
+      return <CustomerCartScreen storeId={storeId} />;
     default:
       if (
         section.length === 2 &&
