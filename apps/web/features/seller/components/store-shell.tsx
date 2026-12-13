@@ -6,6 +6,7 @@ import {
   Burger,
   Container,
   Group,
+  ScrollArea,
   Stack,
   Text,
 } from '@mantine/core';
@@ -136,7 +137,12 @@ export function StoreShell({
         </Anchor>
         <AppShell.Section
           grow
-          className="overflow-auto"
+          component={ScrollArea}
+          type="auto"
+          scrollbars="y"
+          scrollbarSize={6}
+          offsetScrollbars="present"
+          mih={0}
         >
           <StoreNav
             storeId={storeId}
