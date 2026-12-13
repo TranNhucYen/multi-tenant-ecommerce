@@ -78,7 +78,8 @@ export const sellerLabels = {
   cartLines: (count: number) => `${count} dòng hàng`,
   walkIn: 'Khách lẻ',
   emptyCart: 'Chọn sản phẩm để bắt đầu bán.',
-  paymentMissing: 'Cửa hàng chưa có phương thức tiền mặt đang hoạt động.',
+  paymentMissing:
+    'Cửa hàng chưa có phương thức thu tiền tại quầy đang hoạt động.',
   configurePayment: 'Cấu hình thanh toán',
   review: 'Tính tiền',
   subtotal: 'Tạm tính',

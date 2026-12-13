@@ -11,6 +11,9 @@ import {
   ManualOrderScreen,
 } from '@/features/orders/components/order-entry';
 import { PosScreen } from '@/features/pos/components/pos-screen';
+import { PromotionDetails } from '@/features/promotions/components/promotion-details';
+import { PromotionForm } from '@/features/promotions/components/promotion-form';
+import { PromotionsScreen } from '@/features/promotions/components/promotions-screen';
 
 export default async function StorePage({
   params,
@@ -42,6 +45,10 @@ export default async function StorePage({
       return <ManualOrderScreen storeId={storeId} />;
     case 'orders/cart':
       return <CustomerCartScreen storeId={storeId} />;
+    case 'promotions':
+      return <PromotionsScreen storeId={storeId} />;
+    case 'promotions/new':
+      return <PromotionForm storeId={storeId} />;
     default:
       if (
         section.length === 2 &&
@@ -52,6 +59,18 @@ export default async function StorePage({
           <OrderDetails
             storeId={storeId}
             orderId={section[1]!}
+          />
+        );
+      }
+      if (
+        section.length === 2 &&
+        section[0] === 'promotions' &&
+        /^[1-9]\d*$/.test(section[1]!)
+      ) {
+        return (
+          <PromotionDetails
+            storeId={storeId}
+            promotionId={section[1]!}
           />
         );
       }
