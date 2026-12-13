@@ -1,11 +1,18 @@
 export const orderLabels = {
+  reviewWrite:
+    'Chưa xác nhận được kết quả. Kiểm tra dữ liệu vừa tải lại trước khi gửi lại.',
   newOrder: 'Tạo đơn nhập tay',
   customerCart: 'Giỏ hàng hộ khách',
   customerId: 'ID khách hàng',
   customerIdHint: 'Dùng ID khách hàng thuộc cửa hàng này.',
   addressId: 'ID địa chỉ giao hàng',
   shippingFee: 'Phí giao hàng',
+  initialStatus: 'Trạng thái khi tạo đơn',
+  processLater: 'Xử lý tiếp sau khi tạo',
+  processLaterHint: 'Dùng cho đơn cần xác nhận hoặc giao hàng.',
   completeNow: 'Hoàn tất ngay',
+  completeNowHint:
+    'Dùng khi khách đã nhận hàng. Hệ thống trừ tồn ngay. Nếu đã thu tiền, ghi nhận khoản thu trong chi tiết đơn.',
   orderLines: 'Dòng hàng',
   chooseUnit: 'Chọn đơn vị bán',
   addLine: 'Thêm dòng hàng',

@@ -3,10 +3,11 @@
 import {
   Alert,
   Button,
-  Checkbox,
   Group,
   Paper,
+  Radio,
   Select,
+  SimpleGrid,
   Stack,
   Text,
   TextInput,
@@ -231,7 +232,7 @@ export function ManualOrderScreen({ storeId }: { storeId: string }) {
     request.submit({
       ...readCheckout(data),
       customerId: readField(data, 'customerId'),
-      completed: data.has('completed'),
+      completed: readField(data, 'completion') === 'completed',
       items,
     });
   }
@@ -323,10 +324,32 @@ export function ManualOrderScreen({ storeId }: { storeId: string }) {
               {orderText.addLine}
             </Button>
             <CheckoutInputs />
-            <Checkbox
-              name="completed"
-              label={orderText.completeNow}
-            />
+            <Radio.Group
+              name="completion"
+              label={orderText.initialStatus}
+              defaultValue="open"
+              disabled={request.pending || request.uncertain}
+            >
+              <SimpleGrid
+                cols={{ base: 1, sm: 2 }}
+                mt="xs"
+              >
+                <Radio
+                  value="open"
+                  label={orderText.processLater}
+                  description={orderText.processLaterHint}
+                  p="sm"
+                  className="rounded-md border border-slate-200 data-checked:border-teal-600 data-checked:bg-teal-50"
+                />
+                <Radio
+                  value="completed"
+                  label={orderText.completeNow}
+                  description={orderText.completeNowHint}
+                  p="sm"
+                  className="rounded-md border border-slate-200 data-checked:border-teal-600 data-checked:bg-teal-50"
+                />
+              </SimpleGrid>
+            </Radio.Group>
             <ErrorNotice error={request.error} />
             {request.uncertain ? (
               <>

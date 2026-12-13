@@ -2,19 +2,33 @@
 
 import { useMutation } from '@tanstack/react-query';
 import { useRef } from 'react';
-import { sellerApi, storePath } from '@/features/seller/api/client';
+import {
+  SellerApiError,
+  sellerApi,
+  storePath,
+} from '@/features/seller/api/client';
 import { isUncertainWrite } from '../api';
 
 export function useOrderRequest<Input extends object, Result>(
   storeId: string,
   endpoint: string,
   onSuccess: (result: Result) => void | Promise<void>,
+  refresh?: () => Promise<unknown>,
 ) {
   const inFlight = useRef(false);
   const mutation = useMutation({
     mutationFn: (data: Input & { requestId: string }) =>
       sellerApi<Result>(storePath(storeId, endpoint), 'POST', data),
     onSuccess,
+    onError: async (error) => {
+      if (
+        refresh &&
+        (isUncertainWrite(error) ||
+          (error instanceof SellerApiError && error.status === 409))
+      ) {
+        await refresh();
+      }
+    },
     onSettled: () => {
       inFlight.current = false;
     },
