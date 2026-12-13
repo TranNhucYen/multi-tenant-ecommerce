@@ -142,6 +142,32 @@ export class OrdersService {
     });
   }
 
+  async findCustomers(storeId: bigint, search?: string) {
+    const contains = search?.replace(/[\\%_]/g, '\\$&');
+    const customers = await this.prisma.customer.findMany({
+      where: {
+        storeId,
+        status: 'active',
+        ...(contains
+          ? {
+              OR: [
+                { fullName: { contains, mode: 'insensitive' } },
+                { email: { contains, mode: 'insensitive' } },
+                { phone: { contains } },
+              ],
+            }
+          : { isDefault: true }),
+      },
+      orderBy: [{ isDefault: 'desc' }, { fullName: 'asc' }, { id: 'asc' }],
+      select: { id: true, fullName: true, email: true, phone: true },
+      take: 20,
+    });
+    return customers.map((customer) => ({
+      ...customer,
+      id: customer.id.toString(),
+    }));
+  }
+
   async getCart(storeId: bigint, customerId: bigint) {
     return this.prisma.$transaction(async (tx) => {
       await assertActiveStore(tx, storeId);

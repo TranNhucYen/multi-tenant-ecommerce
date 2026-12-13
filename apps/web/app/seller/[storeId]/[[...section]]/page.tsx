@@ -45,9 +45,19 @@ export default async function StorePage({
     case 'orders':
       return <OrdersScreen storeId={storeId} />;
     case 'orders/new':
-      return <ManualOrderScreen storeId={storeId} />;
+      return (
+        <ManualOrderScreen
+          key={storeId}
+          storeId={storeId}
+        />
+      );
     case 'orders/cart':
-      return <CustomerCartScreen storeId={storeId} />;
+      return (
+        <CustomerCartScreen
+          key={storeId}
+          storeId={storeId}
+        />
+      );
     case 'promotions':
       return <PromotionsScreen storeId={storeId} />;
     case 'promotions/new':

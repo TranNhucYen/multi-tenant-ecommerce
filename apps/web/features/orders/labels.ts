@@ -3,8 +3,17 @@ export const orderLabels = {
     'Chưa xác nhận được kết quả. Kiểm tra dữ liệu vừa tải lại trước khi gửi lại.',
   newOrder: 'Tạo đơn nhập tay',
   customerCart: 'Giỏ hàng hộ khách',
+  customer: 'Khách hàng',
   customerId: 'ID khách hàng',
-  customerIdHint: 'Dùng ID khách hàng thuộc cửa hàng này.',
+  customerSearchHint:
+    'Khách lẻ được chọn sẵn. Tìm theo tên, email hoặc số điện thoại để đổi khách.',
+  customerSearchPlaceholder: 'Tên, email hoặc số điện thoại',
+  customerSearchEmpty: 'Không tìm thấy khách hàng phù hợp.',
+  customerSearchMinimum: 'Nhập ít nhất 2 ký tự để tìm.',
+  customerSearchPending: 'Đang tìm khách hàng…',
+  customerSearchForbidden:
+    'Tài khoản cần quyền xem khách hàng để tìm kiếm. Bạn có thể nhập ID khách đã biết.',
+  clearCustomer: 'Bỏ chọn khách hàng',
   addressId: 'ID địa chỉ giao hàng',
   shippingFee: 'Phí giao hàng',
   initialStatus: 'Trạng thái khi tạo đơn',
