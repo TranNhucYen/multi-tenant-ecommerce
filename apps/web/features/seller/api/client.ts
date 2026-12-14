@@ -58,8 +58,10 @@ export function storePage(storeId: string, section: string) {
 }
 
 export function money(value: string) {
-  const [whole, fractional] = value.split('.');
+  const negative = value.startsWith('-');
+  const [whole, fractional] = (negative ? value.slice(1) : value).split('.');
   return (
+    (negative ? '-' : '') +
     new Intl.NumberFormat('vi-VN').format(BigInt(whole!)) +
     (fractional ? `,${fractional}` : '')
   );

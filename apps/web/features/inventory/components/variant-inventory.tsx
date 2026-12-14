@@ -30,7 +30,10 @@ import {
   type InventoryLevel,
   type StockMovement,
 } from '../types';
-import { CursorNavigation, useCursor } from './cursor-navigation';
+import {
+  CursorNavigation,
+  useCursor,
+} from '@/features/seller/components/cursor-navigation';
 import { StockActions } from './stock-actions';
 
 function referencePath(item: StockMovement) {

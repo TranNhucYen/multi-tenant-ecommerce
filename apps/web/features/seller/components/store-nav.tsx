@@ -3,6 +3,7 @@
 import { NavLink, Stack, Text } from '@mantine/core';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { cashLedgerLabels } from '@/features/cash-ledger/labels';
 import { inventoryLabels } from '@/features/inventory/labels';
 import { promotionLabels } from '@/features/promotions/labels';
 import { purchasingLabels } from '@/features/purchasing/labels';
@@ -35,6 +36,10 @@ const groups = [
       ['purchase-orders', purchasingLabels.orders],
       ['purchase-returns', purchasingLabels.returns],
     ],
+  },
+  {
+    title: cashLedgerLabels.navigation,
+    links: [['cash-ledger', cashLedgerLabels.title]],
   },
   {
     title: labels.settingsNavigation,
