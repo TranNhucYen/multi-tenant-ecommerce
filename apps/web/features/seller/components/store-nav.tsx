@@ -9,6 +9,7 @@ import { promotionLabels } from '@/features/promotions/labels';
 import { purchasingLabels } from '@/features/purchasing/labels';
 import { shippingLabels } from '@/features/shipping/labels';
 import { staffLabels } from '@/features/staff/labels';
+import { storeSettingsLabels } from '@/features/store-settings/labels';
 import { storePage } from '../api/client';
 import { sellerLabels as labels } from '../constants/labels';
 
@@ -52,6 +53,8 @@ const groups = [
   {
     title: labels.settingsNavigation,
     links: [
+      ['settings/store', storeSettingsLabels.title],
+      ['settings/domains', storeSettingsLabels.domains],
       ['settings/payment-methods', labels.paymentMethods],
       ['settings/shipping-carriers', shippingLabels.carriers],
     ],
