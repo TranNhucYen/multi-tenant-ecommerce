@@ -1,5 +1,9 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import {
+  optionalDocumentCode,
+  optionalDocumentCodeReservation,
+} from '../../common/document-code.validation';
 import { positiveBigIntIdSchema } from '../../authorization/pipes/positive-bigint-id.pipe';
 import { maxStock } from '../stock-lock';
 
@@ -7,7 +11,11 @@ const note = z.string().trim().max(1000).optional();
 const countTime = z.iso.datetime({ precision: 3 });
 
 export class CreateStockCheckDto extends createZodDto(
-  z.strictObject({ code: z.string().trim().min(1).max(100), note }),
+  z.strictObject({
+    code: optionalDocumentCode,
+    codeReservation: optionalDocumentCodeReservation,
+    note,
+  }),
 ) {}
 
 export class ListStockChecksDto extends createZodDto(

@@ -1,5 +1,9 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import {
+  optionalDocumentCode,
+  optionalDocumentCodeReservation,
+} from '../../common/document-code.validation';
 import { positiveBigIntIdSchema as id } from '../../authorization/pipes/positive-bigint-id.pipe';
 import { positiveMoneySchema } from '../../common/money.validation';
 
@@ -7,7 +11,8 @@ const note = z.string().trim().min(1).max(2_000);
 
 export class CreateSalesReturnDto extends createZodDto(
   z.strictObject({
-    code: z.string().trim().min(1).max(100),
+    code: optionalDocumentCode,
+    codeReservation: optionalDocumentCodeReservation,
     reason: note,
     items: z
       .array(

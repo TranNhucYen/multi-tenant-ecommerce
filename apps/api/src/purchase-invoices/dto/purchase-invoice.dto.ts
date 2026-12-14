@@ -1,5 +1,9 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import {
+  optionalDocumentCode,
+  optionalDocumentCodeReservation,
+} from '../../common/document-code.validation';
 import { positiveBigIntIdSchema } from '../../authorization/pipes/positive-bigint-id.pipe';
 
 const money = z.string().regex(/^(?:0|[1-9]\d{0,12})(?:\.\d{1,2})?$/);
@@ -9,7 +13,8 @@ const positiveMoney = money.refine((value) => /[1-9]/.test(value), {
 
 export class CreatePurchaseInvoiceDto extends createZodDto(z.strictObject({
   purchaseOrderId: positiveBigIntIdSchema,
-  code: z.string().trim().min(1).max(100),
+  code: optionalDocumentCode,
+  codeReservation: optionalDocumentCodeReservation,
   supplierInvoiceNo: z.string().trim().min(1).max(100).optional(),
   totalAmount: positiveMoney,
   issuedAt: z.iso.datetime({ offset: true }).optional(),

@@ -3,6 +3,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import {
+  createWithGeneratedCode,
+  type DocumentNumbering,
+} from '../common/document-code';
 import type {
   Prisma,
   StockCheck,
@@ -53,18 +57,31 @@ export class StockChecksService {
     return getDetail(this.prisma, storeId, checkId);
   }
 
-  async create(storeId: bigint, actorId: bigint, data: CreateStockCheckDto) {
+  async create(
+    storeId: bigint,
+    actorId: bigint,
+    data: CreateStockCheckDto,
+    numbering?: DocumentNumbering,
+  ) {
     try {
       return await this.prisma.$transaction(async (tx) => {
         await assertActiveStore(tx, storeId);
-        const check = await tx.stockCheck.create({
-          data: {
-            storeId,
-            createdBy: actorId,
-            code: data.code,
-            note: data.note,
-          },
-        });
+        const fields = { storeId, createdBy: actorId, note: data.note };
+        const check =
+          !numbering && data.code
+            ? await tx.stockCheck.create({
+                data: { ...fields, code: data.code },
+              })
+            : await createWithGeneratedCode(
+                tx,
+                'stock_checks',
+                (assigned) =>
+                  tx.stockCheck.createManyAndReturn({
+                    data: { ...fields, ...assigned },
+                    skipDuplicates: true,
+                  }),
+                numbering,
+              );
         return { ...toCheckResponse(check), items: [] };
       });
     } catch (error) {

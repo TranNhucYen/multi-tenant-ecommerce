@@ -6,6 +6,7 @@ import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { RequirePermissions } from '../authorization/decorators/require-permissions.decorator';
 import { PermissionsGuard } from '../authorization/guards/permission.guard';
 import { ParsePositiveBigIntIdPipe } from '../authorization/pipes/positive-bigint-id.pipe';
+import { DocumentCodeReservations } from '../common/document-code-reservations.service';
 import { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto';
 import { ReceivePurchaseOrderDto } from './dto/receive-purchase-order.dto';
 import { PurchaseOrdersService } from './purchase-orders.service';
@@ -14,7 +15,19 @@ import { PurchaseOrdersService } from './purchase-orders.service';
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('stores/:storeId/purchase-orders')
 export class PurchaseOrdersController {
-  constructor(private readonly purchaseOrdersService: PurchaseOrdersService) {}
+  constructor(
+    private readonly purchaseOrdersService: PurchaseOrdersService,
+    private readonly codes: DocumentCodeReservations,
+  ) {}
+
+  @Post('reserve-code')
+  @RequirePermissions('purchase:create')
+  reserveCode(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Req() request: Request & { authUser: AuthenticatedUser },
+  ) {
+    return this.codes.reserve('purchase_orders', storeId, request.authUser.id);
+  }
 
   @Get()
   @RequirePermissions('purchase:view')
@@ -33,12 +46,18 @@ export class PurchaseOrdersController {
 
   @Post()
   @RequirePermissions('purchase:create')
-  create(
+  async create(
     @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
     @Req() request: Request & { authUser: AuthenticatedUser },
     @Body() data: CreatePurchaseOrderDto,
   ) {
-    return this.purchaseOrdersService.create(storeId, request.authUser.id, data);
+    const reserved = await this.codes.read(
+      data.codeReservation,
+      'purchase_orders',
+      storeId,
+      request.authUser.id,
+    );
+    return this.purchaseOrdersService.create(storeId, request.authUser.id, data, reserved);
   }
 
   @Post(':purchaseOrderId/order')
