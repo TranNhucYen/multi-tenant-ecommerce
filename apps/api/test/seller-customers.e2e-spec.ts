@@ -70,6 +70,12 @@ describeWithDatabase('Seller customer search (PostgreSQL)', () => {
     return request(app.getHttpServer()).get(`/stores/${storeId}/customers`);
   }
 
+  function addresses(customerId: bigint, storeId = firstStore.storeId) {
+    return request(app.getHttpServer()).get(
+      `/stores/${storeId}/customers/${customerId}/addresses`,
+    );
+  }
+
   function token(actorId = firstStore.actorId) {
     return new JwtService().sign(
       { sub: actorId.toString(), type: 'access' },
@@ -135,5 +141,64 @@ describeWithDatabase('Seller customer search (PostgreSQL)', () => {
     await customers(otherStore.storeId)
       .auth(token(otherStore.actorId), { type: 'bearer' })
       .expect(403);
+  });
+
+  it('lists only the selected customer addresses in the authorized store', async () => {
+    const { prisma } = database;
+    const [customer, anotherCustomer] = firstStore.shoppers;
+    const [foreignCustomer] = otherStore.shoppers;
+    const address = {
+      receiverName: 'Lan Phạm',
+      receiverPhone: '0912345678',
+      addressLine: '12 Nguyễn Huệ',
+      ward: 'Bến Nghé',
+      district: 'Quận 1',
+      province: 'TP Hồ Chí Minh',
+    };
+    await prisma.customerAddress.createMany({
+      data: [
+        {
+          ...address,
+          storeId: firstStore.storeId,
+          customerId: customer.customerId,
+          isDefault: true,
+        },
+        {
+          ...address,
+          storeId: firstStore.storeId,
+          customerId: customer.customerId,
+          addressLine: '20 Lê Lợi',
+        },
+        {
+          ...address,
+          storeId: firstStore.storeId,
+          customerId: anotherCustomer.customerId,
+        },
+        {
+          ...address,
+          storeId: otherStore.storeId,
+          customerId: foreignCustomer.customerId,
+        },
+      ],
+    });
+    const { body } = await addresses(customer.customerId)
+      .auth(token(), { type: 'bearer' })
+      .expect(200);
+    expect(body).toEqual([
+      { ...address, id: expect.any(String), isDefault: true },
+      {
+        ...address,
+        id: expect.any(String),
+        addressLine: '20 Lê Lợi',
+        isDefault: false,
+      },
+    ]);
+    await addresses(foreignCustomer.customerId)
+      .auth(token(), { type: 'bearer' })
+      .expect(200, []);
+    await addresses(foreignCustomer.customerId, otherStore.storeId)
+      .auth(token(otherStore.actorId), { type: 'bearer' })
+      .expect(403);
+    await addresses(customer.customerId).expect(401);
   });
 });

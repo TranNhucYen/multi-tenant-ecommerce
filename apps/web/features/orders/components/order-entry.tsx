@@ -39,7 +39,6 @@ import {
 } from '@/features/seller/hooks/use-store-data';
 import { promotionLabels } from '@/features/promotions/labels';
 import {
-  idPattern,
   moneyPattern,
   promotionCodes,
   readField,
@@ -47,6 +46,7 @@ import {
 } from '../api';
 import { useOrderRequest } from '../hooks/use-order-request';
 import { orderLabels as orderText } from '../labels';
+import { CustomerAddressSelect } from './customer-address-select';
 import {
   CustomerSelect,
   useCustomerChoice,
@@ -145,23 +145,39 @@ function UnitFields({
   );
 }
 
-function CheckoutInputs() {
+function CheckoutInputs({
+  storeId,
+  customerId,
+  disabled,
+}: {
+  storeId: string;
+  customerId?: string;
+  disabled?: boolean;
+}) {
   return (
     <>
-      <Group grow>
-        <TextInput
-          name="addressId"
-          label={orderText.addressId}
-          inputMode="numeric"
-          pattern={idPattern}
-        />
+      <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        {customerId ? (
+          <CustomerAddressSelect
+            key={customerId}
+            storeId={storeId}
+            customerId={customerId}
+            disabled={disabled}
+          />
+        ) : (
+          <Select
+            label={orderText.shippingAddress}
+            placeholder={orderText.addressNeedsCustomer}
+            disabled
+          />
+        )}
         <TextInput
           name="shippingFee"
           label={orderText.shippingFee}
           inputMode="decimal"
           pattern={moneyPattern}
         />
-      </Group>
+      </SimpleGrid>
       <TextInput
         name="codes"
         label={promotionLabels.codeInput}
@@ -328,7 +344,11 @@ export function ManualOrderScreen({ storeId }: { storeId: string }) {
             >
               {orderText.addLine}
             </Button>
-            <CheckoutInputs />
+            <CheckoutInputs
+              storeId={storeId}
+              customerId={customer?.id}
+              disabled={request.pending || request.uncertain}
+            />
             <Radio.Group
               name="completion"
               label={orderText.initialStatus}
@@ -401,7 +421,10 @@ export function CustomerCartScreen({ storeId }: { storeId: string }) {
             <CustomerSelect
               storeId={storeId}
               value={customer}
-              onChange={setCustomer}
+              onChange={(next) => {
+                setCustomer(next);
+                if (next?.id !== openedCustomer?.id) setOpenedCustomer(null);
+              }}
             />
             <Button
               type="submit"
@@ -555,7 +578,11 @@ function CustomerCart({
             }}
           >
             <Stack>
-              <CheckoutInputs />
+              <CheckoutInputs
+                storeId={storeId}
+                customerId={customerId}
+                disabled={locked}
+              />
               <ErrorNotice error={request.error} />
               {request.uncertain ? (
                 <>
