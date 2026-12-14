@@ -15,6 +15,8 @@ import { useState, type SubmitEvent } from 'react';
 import { readField } from '@/features/orders/api';
 import { WriteReview } from '@/features/orders/components/write-review';
 import { useDocumentWrite } from '@/features/orders/hooks/use-document-write';
+import { DocumentCodeField } from '@/features/seller/components/document-code-field';
+import { useDocumentCode } from '@/features/seller/hooks/use-document-code';
 import type { OrderDetail } from '@/features/seller/api/types';
 import { sellerLabels as labels } from '@/features/seller/constants/labels';
 import { salesReturnLabels as copy } from '../labels';
@@ -39,6 +41,7 @@ export function CreateSalesReturn({
   done: () => void;
 }) {
   const [validation, setValidation] = useState(false);
+  const documentCode = useDocumentCode(storeId, endpoint);
   const write = useDocumentWrite(storeId, endpoint, 'POST', refresh, done);
   const available = order.orderItems.map((item) => ({
     ...item,
@@ -47,7 +50,7 @@ export function CreateSalesReturn({
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!eligible) return;
+    if (!eligible || !documentCode.data) return;
     const data = new FormData(event.currentTarget);
     const lines = available.map(({ id, maximum }) => ({
       item: {
@@ -73,7 +76,7 @@ export function CreateSalesReturn({
     }
     setValidation(false);
     write.submit({
-      code: readField(data, 'code'),
+      codeReservation: documentCode.data.reservation,
       reason: readField(data, 'reason'),
       items: items.map(({ item }) => item),
     });
@@ -82,13 +85,7 @@ export function CreateSalesReturn({
   return (
     <form onSubmit={submit}>
       <Stack gap="sm">
-        <TextInput
-          name="code"
-          label={copy.code}
-          maxLength={100}
-          disabled={write.pending}
-          required
-        />
+        <DocumentCodeField label={copy.code} documentCode={documentCode} />
         <Textarea
           name="reason"
           label={copy.reason}
@@ -97,20 +94,11 @@ export function CreateSalesReturn({
           required
         />
         {available.map(({ id, productName, sku, unitName, maximum }) => (
-          <Fieldset
-            key={id}
-            legend={`${productName} · ${sku} · ${unitName}`}
-          >
-            <Text
-              size="sm"
-              mb="xs"
-            >
+          <Fieldset key={id} legend={`${productName} · ${sku} · ${unitName}`}>
+            <Text size="sm" mb="xs">
               {copy.returnable} · {maximum}
             </Text>
-            <SimpleGrid
-              cols={{ base: 1, sm: 2 }}
-              spacing="xs"
-            >
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
               <TextInput
                 name={`quantity-${id}`}
                 label={copy.returnQuantity}
@@ -131,31 +119,24 @@ export function CreateSalesReturn({
           </Fieldset>
         ))}
         {validation && (
-          <Text
-            size="sm"
-            c="red"
-            role="alert"
-          >
+          <Text size="sm" c="red" role="alert">
             {copy.invalidItems}
           </Text>
         )}
         <WriteReview
           error={write.error}
           uncertain={write.uncertain}
+          confirmMissingDocument
         />
         <Group>
           <Button
             type="submit"
             loading={write.pending}
-            disabled={!eligible}
+            disabled={!eligible || !documentCode.data}
           >
             {copy.create}
           </Button>
-          <Button
-            variant="subtle"
-            onClick={close}
-            disabled={write.pending}
-          >
+          <Button variant="subtle" onClick={close} disabled={write.pending}>
             {labels.cancel}
           </Button>
         </Group>

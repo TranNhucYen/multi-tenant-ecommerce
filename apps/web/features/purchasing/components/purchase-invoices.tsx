@@ -21,6 +21,8 @@ import { inventoryLabels } from '@/features/inventory/labels';
 import { minorAmount, moneyPattern, readField } from '@/features/orders/api';
 import { WriteReview } from '@/features/orders/components/write-review';
 import { useDocumentWrite } from '@/features/orders/hooks/use-document-write';
+import { DocumentCodeField } from '@/features/seller/components/document-code-field';
+import { useDocumentCode } from '@/features/seller/hooks/use-document-code';
 import { orderLabels as orderText } from '@/features/orders/labels';
 import { money, storePage } from '@/features/seller/api/client';
 import { SellerPageHeader } from '@/features/seller/components/page-header';
@@ -56,22 +58,13 @@ export function PurchaseInvoiceList({
 
   return (
     <Paper withBorder>
-      <Stack
-        p="md"
-        gap="sm"
-      >
+      <Stack p="md" gap="sm">
         <Group justify="space-between">
-          <Title
-            order={2}
-            size="h4"
-          >
+          <Title order={2} size="h4">
             {copy.invoices}
           </Title>
           {canCreate && !creating && (
-            <Button
-              variant="light"
-              onClick={() => setCreating(true)}
-            >
+            <Button variant="light" onClick={() => setCreating(true)}>
               {copy.newInvoice}
             </Button>
           )}
@@ -145,6 +138,7 @@ function NewInvoice({
 }) {
   const router = useRouter();
   const refresh = useWarehouseRefresh(storeId, '/purchase-invoices');
+  const documentCode = useDocumentCode(storeId, '/purchase-invoices');
   const [invalid, setInvalid] = useState(false);
   const write = useDocumentWrite<PurchaseInvoice>(
     storeId,
@@ -157,7 +151,7 @@ function NewInvoice({
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!eligible || write.pending) return;
+    if (!eligible || write.pending || !documentCode.data) return;
     const data = new FormData(event.currentTarget);
     const totalAmount = readField(data, 'totalAmount');
     const amount = minorAmount(totalAmount);
@@ -166,7 +160,7 @@ function NewInvoice({
     const issuedAt = readField(data, 'issuedAt');
     write.submit({
       purchaseOrderId: orderId,
-      code: readField(data, 'code'),
+      codeReservation: documentCode.data.reservation,
       supplierInvoiceNo: readField(data, 'supplierInvoiceNo') || undefined,
       totalAmount,
       issuedAt: issuedAt ? new Date(issuedAt).toISOString() : undefined,
@@ -177,12 +171,9 @@ function NewInvoice({
     <form onSubmit={submit}>
       <Stack gap="sm">
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
-          <TextInput
-            name="code"
+          <DocumentCodeField
             label={copy.invoiceCode}
-            maxLength={100}
-            disabled={write.pending}
-            required
+            documentCode={documentCode}
           />
           <TextInput
             name="supplierInvoiceNo"
@@ -209,20 +200,17 @@ function NewInvoice({
         <WriteReview
           error={write.error}
           uncertain={write.uncertain}
+          confirmMissingDocument
         />
         <Group>
           <Button
             type="submit"
-            disabled={!eligible}
+            disabled={!eligible || !documentCode.data}
             loading={write.pending}
           >
             {copy.newInvoice}
           </Button>
-          <Button
-            variant="subtle"
-            disabled={write.pending}
-            onClick={close}
-          >
+          <Button variant="subtle" disabled={write.pending} onClick={close}>
             {labels.cancel}
           </Button>
         </Group>
@@ -268,10 +256,7 @@ export function PurchaseInvoiceDetail({
       {(invoice.isPending || entries.isPending) && <Pending />}
       {record && (
         <>
-          <Paper
-            withBorder
-            p="md"
-          >
+          <Paper withBorder p="md">
             <Stack gap="sm">
               <Group>
                 <Badge variant="light">

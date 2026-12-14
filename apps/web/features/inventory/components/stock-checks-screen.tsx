@@ -4,6 +4,7 @@ import {
   Anchor,
   Badge,
   Button,
+  Checkbox,
   Group,
   Paper,
   Select,
@@ -19,6 +20,8 @@ import { useState, type SubmitEvent } from 'react';
 import { readField } from '@/features/orders/api';
 import { WriteReview } from '@/features/orders/components/write-review';
 import { useDocumentWrite } from '@/features/orders/hooks/use-document-write';
+import { DocumentCodeField } from '@/features/seller/components/document-code-field';
+import { useDocumentCode } from '@/features/seller/hooks/use-document-code';
 import { storePage } from '@/features/seller/api/client';
 import { SellerPageHeader } from '@/features/seller/components/page-header';
 import { SellerTable } from '@/features/seller/components/seller-table';
@@ -58,10 +61,7 @@ export function StockChecksScreen({ storeId }: { storeId: string }) {
         )}
       </SellerPageHeader>
       {creating && (
-        <CreateCheck
-          storeId={storeId}
-          close={() => setCreating(false)}
-        />
+        <CreateCheck storeId={storeId} close={() => setCreating(false)} />
       )}
       <Paper withBorder>
         <Select
@@ -124,10 +124,7 @@ export function StockChecksScreen({ storeId }: { storeId: string }) {
             </SellerTable>
           ))}
       </Paper>
-      <CursorNavigation
-        cursor={cursor}
-        next={checks.data?.nextBeforeId}
-      />
+      <CursorNavigation cursor={cursor} next={checks.data?.nextBeforeId} />
     </Stack>
   );
 }
@@ -141,6 +138,7 @@ function CreateCheck({
 }) {
   const router = useRouter();
   const refresh = useWarehouseRefresh(storeId, '/stock-checks');
+  const documentCode = useDocumentCode(storeId, '/stock-checks');
   const [created, setCreated] = useState<string>();
   const write = useDocumentWrite<StockCheck>(
     storeId,
@@ -155,27 +153,22 @@ function CreateCheck({
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (created) return;
+    if (created || !documentCode.data) return;
     const data = new FormData(event.currentTarget);
+    if (write.uncertain && !data.has('checkedForCreatedCheck')) return;
     write.submit({
-      code: readField(data, 'code'),
+      codeReservation: documentCode.data.reservation,
       note: readField(data, 'note') || undefined,
     });
   }
 
   return (
-    <Paper
-      withBorder
-      p="md"
-    >
+    <Paper withBorder p="md">
       <form onSubmit={submit}>
         <Stack gap="sm">
-          <TextInput
-            name="code"
+          <DocumentCodeField
             label={copy.checkCode}
-            maxLength={100}
-            disabled={write.pending}
-            required
+            documentCode={documentCode}
           />
           <Textarea
             name="note"
@@ -183,15 +176,16 @@ function CreateCheck({
             maxLength={1000}
             disabled={write.pending}
           />
-          <WriteReview
-            error={write.error}
-            uncertain={write.uncertain}
-          />
+          <WriteReview error={write.error} uncertain={write.uncertain} />
+          {write.uncertain && (
+            <Checkbox
+              name="checkedForCreatedCheck"
+              label={copy.checkRetryConfirmation}
+              required
+            />
+          )}
           {created && (
-            <Text
-              c="teal"
-              role="status"
-            >
+            <Text c="teal" role="status">
               {created}
             </Text>
           )}
@@ -199,15 +193,11 @@ function CreateCheck({
             <Button
               type="submit"
               loading={write.pending}
-              disabled={Boolean(created)}
+              disabled={Boolean(created) || !documentCode.data}
             >
               {copy.newCheck}
             </Button>
-            <Button
-              variant="subtle"
-              onClick={close}
-              disabled={write.pending}
-            >
+            <Button variant="subtle" onClick={close} disabled={write.pending}>
               {labels.cancel}
             </Button>
           </Group>
