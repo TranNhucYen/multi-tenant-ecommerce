@@ -30,6 +30,8 @@ import { PurchaseOrderDetail } from '@/features/purchasing/components/purchase-o
 import { PurchaseReturnDetail } from '@/features/purchasing/components/purchase-return-detail';
 import { SuppliersScreen } from '@/features/purchasing/components/suppliers-screen';
 import { CarriersScreen } from '@/features/shipping/components/carriers-screen';
+import { MembersScreen } from '@/features/staff/components/members-screen';
+import { RolesScreen } from '@/features/staff/components/roles-screen';
 
 export default async function StorePage({
   params,
@@ -62,6 +64,10 @@ export default async function StorePage({
       return <ProductForm storeId={storeId} />;
     case 'settings/payment-methods':
       return <PaymentsScreen storeId={storeId} />;
+    case 'settings/staff':
+      return <MembersScreen key={storeId} storeId={storeId} />;
+    case 'settings/roles':
+      return <RolesScreen key={storeId} storeId={storeId} />;
     case 'settings/shipping-carriers':
       return <CarriersScreen storeId={storeId} />;
     case 'pos':
