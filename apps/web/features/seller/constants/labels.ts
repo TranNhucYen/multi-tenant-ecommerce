@@ -63,6 +63,9 @@ export const sellerLabels = {
   quantity: 'Số lượng',
   unitCost: 'Giá vốn mỗi đơn vị cơ bản',
   note: 'Ghi chú',
+  retryDocumentCode: 'Thử cấp mã lại',
+  verifyDocumentBeforeRetry:
+    'Tôi đã kiểm tra danh sách và chưa thấy chứng từ vừa lập.',
   paymentMethods: 'Phương thức thanh toán',
   paymentName: 'Tên phương thức',
   cash: 'Tiền mặt',

@@ -27,6 +27,8 @@ export const inventoryLabels = {
   checks: 'Kiểm kê',
   newCheck: 'Lập phiếu kiểm kê',
   checkCode: 'Mã phiếu kiểm kê',
+  checkRetryConfirmation:
+    'Tôi đã kiểm tra danh sách và chưa thấy phiếu vừa lập.',
   start: 'Bắt đầu đếm',
   startedAt: 'Mốc bắt đầu đếm',
   snapshot: 'Tồn tại mốc đếm',

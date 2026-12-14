@@ -26,6 +26,8 @@ import {
 } from '@/features/orders/api';
 import { WriteReview } from '@/features/orders/components/write-review';
 import { useDocumentWrite } from '@/features/orders/hooks/use-document-write';
+import { DocumentCodeField } from '@/features/seller/components/document-code-field';
+import { useDocumentCode } from '@/features/seller/hooks/use-document-code';
 import { SellerApiError, storePage } from '@/features/seller/api/client';
 import type { Product } from '@/features/seller/api/types';
 import { SellerPageHeader } from '@/features/seller/components/page-header';
@@ -52,6 +54,7 @@ export function PurchaseDocumentForm({
   const maxLines = order ? 500 : 100;
   const maxQuantity = order ? 1_000_000 : 2_147_483_647;
   const router = useRouter();
+  const documentCode = useDocumentCode(storeId, '/' + kind);
   const products = useStoreData<Product[]>(storeId, '/products');
   const suppliers = useStoreData<Supplier[]>(storeId, '/suppliers');
   const refresh = useWarehouseRefresh(storeId, '/' + kind);
@@ -83,7 +86,7 @@ export function PurchaseDocumentForm({
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (write.pending || !available) return;
+    if (write.pending || !available || !documentCode.data) return;
     const data = new FormData(event.currentTarget);
     const items = lines.map((line) => {
       const variantUnitId = readField(data, `unit-${line}`);
@@ -115,7 +118,7 @@ export function PurchaseDocumentForm({
     const note = readField(data, 'note') || undefined;
     write.submit({
       supplierId: readField(data, 'supplierId'),
-      code: readField(data, 'code'),
+      codeReservation: documentCode.data.reservation,
       ...(order ? { note } : { reason: note }),
       items: items.map(({ variantId, variantUnitId, quantity, unitCost }) => ({
         variantId,
@@ -127,11 +130,7 @@ export function PurchaseDocumentForm({
   }
 
   return (
-    <Stack
-      gap="md"
-      maw={920}
-      mx="auto"
-    >
+    <Stack gap="md" maw={920} mx="auto">
       <SellerPageHeader title={title}>
         <Button
           component={Link}
@@ -141,10 +140,7 @@ export function PurchaseDocumentForm({
           {labels.back}
         </Button>
       </SellerPageHeader>
-      <Paper
-        withBorder
-        p="md"
-      >
+      <Paper withBorder p="md">
         <form onSubmit={submit}>
           <Stack gap="sm">
             <ErrorNotice error={knownSupplier ? null : suppliers.error} />
@@ -163,12 +159,9 @@ export function PurchaseDocumentForm({
             {products.isSuccess && !units.length && (
               <Empty>{inventoryLabels.noUnit}</Empty>
             )}
-            <TextInput
-              name="code"
+            <DocumentCodeField
               label={order ? copy.orderCode : copy.returnCode}
-              maxLength={100}
-              disabled={write.pending}
-              required
+              documentCode={documentCode}
             />
             {knownSupplier ? (
               <TextInput
@@ -282,21 +275,19 @@ export function PurchaseDocumentForm({
               disabled={write.pending}
             />
             {invalid && (
-              <Alert
-                color="red"
-                role="alert"
-              >
+              <Alert color="red" role="alert">
                 {copy.invalidLines}
               </Alert>
             )}
             <WriteReview
               error={write.error}
               uncertain={write.uncertain}
+              confirmMissingDocument
             />
             <Button
               type="submit"
               loading={write.pending}
-              disabled={!available}
+              disabled={!available || !documentCode.data}
             >
               {title}
             </Button>
