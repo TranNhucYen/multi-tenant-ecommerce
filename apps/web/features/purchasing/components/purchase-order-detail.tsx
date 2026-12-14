@@ -31,6 +31,7 @@ import { sellerLabels as labels } from '@/features/seller/constants/labels';
 import { useStoreData } from '@/features/seller/hooks/use-store-data';
 import { purchasingLabels as copy } from '../labels';
 import type { PurchaseOrder } from '../types';
+import { EndPurchaseReceiving } from './end-purchase-receiving';
 import { PurchaseInvoiceList } from './purchase-invoices';
 
 export function PurchaseOrderDetail({
@@ -56,7 +57,15 @@ export function PurchaseOrderDetail({
   );
   const [placing, setPlacing] = useState(false);
   const [receiving, setReceiving] = useState(false);
+  const [endAction, setEndAction] = useState<
+    'cancel' | 'stop-receiving' | null
+  >(null);
   const [notice, setNotice] = useState('');
+  const hasReceipts = order.data?.items.some(
+    ({ receivedQuantity }) => receivedQuantity > 0,
+  );
+  const canReceive =
+    order.data?.status === 'ordered' && !order.data.receivingStopped;
   const place = useDocumentWrite(
     storeId,
     endpoint + '/order',
@@ -93,14 +102,23 @@ export function PurchaseOrderDetail({
         <>
           <Group>
             <Badge variant="light">
-              {copy.orderStatuses[order.data.status]}
+              {order.data.receivingStopped
+                ? copy.receivingStopped
+                : copy.orderStatuses[order.data.status]}
             </Badge>
             <Text fw={600}>{order.data.supplier.name}</Text>
             <Text size="sm">
               {labels.total} · {money(order.data.totalAmount)}
             </Text>
           </Group>
-          {order.data.note && <Text size="sm">{order.data.note}</Text>}
+          {order.data.note && (
+            <Text
+              size="sm"
+              className="whitespace-pre-wrap [overflow-wrap:anywhere]"
+            >
+              {order.data.note}
+            </Text>
+          )}
           <Paper withBorder>
             <SellerTable minWidth={800}>
               <Table.Thead>
@@ -205,17 +223,32 @@ export function PurchaseOrderDetail({
                 {copy.place}
               </Button>
             ))}
-          {order.data.status === 'ordered' && !receiving && (
-            <Button
-              w="fit-content"
-              onClick={() => {
-                setNotice('');
-                setReceiving(true);
-              }}
-            >
-              {copy.receive}
-            </Button>
-          )}
+          {!receiving &&
+            !placing &&
+            (canReceive || order.data.status === 'draft') && (
+              <Group gap="sm">
+                {canReceive && (
+                  <Button
+                    onClick={() => {
+                      setNotice('');
+                      setReceiving(true);
+                    }}
+                  >
+                    {copy.receive}
+                  </Button>
+                )}
+                <Button
+                  variant="light"
+                  color={hasReceipts ? 'orange' : 'red'}
+                  onClick={() => {
+                    setNotice('');
+                    setEndAction(hasReceipts ? 'stop-receiving' : 'cancel');
+                  }}
+                >
+                  {hasReceipts ? copy.stopReceiving : copy.cancelPurchaseOrder}
+                </Button>
+              </Group>
+            )}
           {receiving && (
             <ReceiveBatch
               storeId={storeId}
@@ -233,6 +266,19 @@ export function PurchaseOrderDetail({
             storeId={storeId}
             order={order.data}
           />
+          {endAction && (
+            <EndPurchaseReceiving
+              storeId={storeId}
+              endpoint={endpoint}
+              action={endAction}
+              refresh={refresh}
+              close={() => setEndAction(null)}
+              done={(message) => {
+                setEndAction(null);
+                setNotice(message);
+              }}
+            />
+          )}
         </>
       )}
     </Stack>
@@ -262,7 +308,7 @@ function ReceiveBatch({
     refresh,
     done,
   );
-  const available = order.status === 'ordered';
+  const available = order.status === 'ordered' && !order.receivingStopped;
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -320,7 +366,7 @@ function ReceiveBatch({
                 max={Math.min(remaining, 1_000_000)}
                 step={1}
                 defaultValue="0"
-                disabled={write.pending || remaining === 0}
+                disabled={!available || write.pending || remaining === 0}
               />
             );
           })}

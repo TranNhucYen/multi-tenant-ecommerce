@@ -42,7 +42,9 @@ function OrdersList({ storeId }: { storeId: string }) {
       error={orders.error}
       documents={orders.data?.map((order) => ({
         ...order,
-        statusLabel: copy.orderStatuses[order.status],
+        statusLabel: order.receivingStopped
+          ? copy.receivingStopped
+          : copy.orderStatuses[order.status],
         supplierName: order.supplier.name,
       }))}
     />
