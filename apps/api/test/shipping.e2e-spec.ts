@@ -82,7 +82,14 @@ describeWithDatabase('Manual shipments (PostgreSQL)', () => {
     });
     const permissions = await prisma.permission.findMany({
       where: {
-        code: { in: ['shipping:manage', 'payment:record', 'order:cancel'] },
+        code: {
+          in: [
+            'shipping:manage',
+            'payment:record',
+            'order:cancel',
+            'order:create',
+          ],
+        },
       },
       select: { id: true },
     });
@@ -112,6 +119,7 @@ describeWithDatabase('Manual shipments (PostgreSQL)', () => {
       actorId,
       order,
       variantId: shoppers[0].variantId,
+      variantUnitId: shoppers[0].variantUnitId,
       carrierId: carrier.id.toString(),
       auth: authentication(actorId),
       orderPath: `/stores/${storeId}/orders/${order.id}`,
@@ -172,6 +180,99 @@ describeWithDatabase('Manual shipments (PostgreSQL)', () => {
       });
     });
   }
+
+  it('uses one-time delivery details from a manual order to create a shipment', async () => {
+    const f = await fixture();
+    const { prisma } = database;
+    await prisma.customer.update({
+      where: { id: f.order.customerId },
+      data: { isDefault: true, fullName: 'Khách lẻ' },
+    });
+    await prisma.storeSetting.update({
+      where: { storeId: f.storeId },
+      data: { onlineRequiresConfirmation: false },
+    });
+    const deliveryAddress = {
+      receiverName: '  Bảo An  ',
+      receiverPhone: ' 0912345678 ',
+      address: ' 12 Nguyễn Huệ, TP Hồ Chí Minh ',
+    };
+    const placeOrder = (fields: object) =>
+      api()
+        .post(`/stores/${f.storeId}/orders/manual`)
+        .set(f.auth)
+        .send({
+          requestId: randomUUID(),
+          customerId: f.order.customerId.toString(),
+          items: [{ variantUnitId: f.variantUnitId.toString(), quantity: 1 }],
+          ...fields,
+        });
+
+    await placeOrder({ shippingFee: '30000' }).expect(400);
+    await placeOrder({ addressId: '1', deliveryAddress }).expect(400);
+    await placeOrder({
+      deliveryAddress: { ...deliveryAddress, address: ' ' },
+    }).expect(400);
+
+    const { body: deliveredOrder } = await placeOrder({
+      deliveryAddress,
+      shippingFee: '30000',
+      note: 'Gọi trước khi giao',
+    }).expect(201);
+    expect(deliveredOrder).toMatchObject({
+      channel: 'manual',
+      status: 'confirmed',
+      receiverName: 'Bảo An',
+      receiverPhone: '0912345678',
+      shippingAddress: '12 Nguyễn Huệ, TP Hồ Chí Minh',
+      shippingFee: '30000',
+      totalAmount: '130000',
+      note: 'Gọi trước khi giao',
+    });
+    expect(
+      await prisma.customerAddress.count({
+        where: { storeId: f.storeId, customerId: f.order.customerId },
+      }),
+    ).toBe(0);
+    await api()
+      .post(`/stores/${f.storeId}/orders/${deliveredOrder.id}/shipments`)
+      .set(f.auth)
+      .send({ carrierId: f.carrierId, collectOnDelivery: false })
+      .expect(201);
+
+    const saved = await prisma.customerAddress.create({
+      data: {
+        storeId: f.storeId,
+        customerId: f.order.customerId,
+        receiverName: 'Ngọc Anh',
+        receiverPhone: '0901234567',
+        addressLine: '20 Lê Lợi',
+        ward: 'Bến Nghé',
+        district: 'Quận 1',
+        province: 'TP Hồ Chí Minh',
+      },
+    });
+    const { body: savedDelivery } = await placeOrder({
+      addressId: saved.id.toString(),
+    }).expect(201);
+    expect(savedDelivery).toMatchObject({
+      receiverName: saved.receiverName,
+      shippingAddress: '20 Lê Lợi, Bến Nghé, Quận 1, TP Hồ Chí Minh',
+      shippingFee: '0',
+    });
+
+    await prisma.storeSetting.update({
+      where: { storeId: f.storeId },
+      data: { shippingEnabled: false },
+    });
+    await placeOrder({ deliveryAddress }).expect(400);
+    const { body: pickup } = await placeOrder({}).expect(201);
+    expect(pickup).toMatchObject({
+      receiverName: 'Khách lẻ',
+      shippingAddress: null,
+      shippingFee: '0',
+    });
+  });
 
   it('creates a default self-delivery carrier and lets staff manage carrier settings', async () => {
     const seller = await database.prisma.user.create({

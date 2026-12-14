@@ -55,12 +55,27 @@ export class StorefrontCheckoutDto extends createZodDto(
 ) {}
 
 export class CreateManualOrderDto extends createZodDto(
-  z.strictObject({
-    ...staffCheckout,
-    customerId: id,
-    items,
-    completed: z.boolean().default(false),
-  }),
+  z
+    .strictObject({
+      ...staffCheckout,
+      customerId: id,
+      items,
+      completed: z.boolean().default(false),
+      deliveryAddress: z
+        .strictObject({
+          receiverName: z.string().trim().min(1).max(200),
+          receiverPhone: z.string().trim().min(1).max(32),
+          address: z.string().trim().min(1).max(600),
+        })
+        .optional(),
+    })
+    .refine(
+      ({ addressId, deliveryAddress }) => !addressId || !deliveryAddress,
+      {
+        path: ['deliveryAddress'],
+        message: 'Choose a saved address or enter a delivery address',
+      },
+    ),
 ) {}
 
 export class CreatePosOrderDto extends createZodDto(
