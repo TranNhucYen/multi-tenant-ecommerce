@@ -12,6 +12,7 @@ import { readStockTime } from '../inventory/stock-lock';
 import { assertActiveStore, lockStoreStatus } from '../stores/assert-active-store';
 import type { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto';
 import type { ReceivePurchaseOrderDto } from './dto/receive-purchase-order.dto';
+import { isReceivingStopped, stopReceivingTag } from './purchase-order-note';
 
 const purchaseOrderInclude = {
   suppliers: { select: { id: true, name: true } },
@@ -129,12 +130,7 @@ export class PurchaseOrdersService {
   async placeOrder(storeId: bigint, purchaseOrderId: bigint) {
     return this.prisma.$transaction(async (tx) => {
       await assertActiveStore(tx, storeId);
-      const [order] = await tx.$queryRaw<{ id: bigint; status: string }[]>`
-        SELECT id, status::text FROM purchase_orders
-        WHERE id = ${purchaseOrderId} AND store_id = ${storeId}
-        FOR UPDATE
-      `;
-      if (!order) throw new NotFoundException('Purchase order not found in this store');
+      const order = await lockPurchaseOrder(tx, storeId, purchaseOrderId);
       if (order.status !== 'draft') {
         throw new ConflictException('Only draft purchase orders can be placed');
       }
@@ -159,14 +155,12 @@ export class PurchaseOrdersService {
       await assertStoreMember(tx, storeId, actorId);
 
       // Lock the order before checking remaining quantities so receipts cannot race.
-      const [order] = await tx.$queryRaw<{ id: bigint; code: string; status: string }[]>`
-        SELECT id, code, status::text FROM purchase_orders
-        WHERE id = ${purchaseOrderId} AND store_id = ${storeId}
-        FOR UPDATE
-        `;
-      if (!order) throw new NotFoundException('Purchase order not found in this store');
+      const order = await lockPurchaseOrder(tx, storeId, purchaseOrderId);
       if (order.status !== 'ordered') {
         throw new ConflictException('Only ordered purchase orders can receive goods');
+      }
+      if (isReceivingStopped(order.note)) {
+        throw new ConflictException('Receiving has been stopped for this purchase order');
       }
 
       const orderItems = await tx.purchaseOrderItem.findMany({
@@ -273,6 +267,66 @@ export class PurchaseOrdersService {
       return toPurchaseOrderResponse(updatedOrder);
     }, { isolationLevel: 'ReadCommitted' });
   }
+
+  async endReceiving(
+    storeId: bigint,
+    purchaseOrderId: bigint,
+    action: 'cancel' | 'stop-receiving',
+    reason: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await assertActiveStore(tx, storeId);
+      const locked = await lockPurchaseOrder(tx, storeId, purchaseOrderId);
+      const where = { id: purchaseOrderId, storeId };
+      const order = await tx.purchaseOrder.findUniqueOrThrow({
+        where,
+        include: purchaseOrderInclude,
+      });
+      const cancelling = action === 'cancel';
+      const alreadyStopped = isReceivingStopped(locked.note);
+      if (cancelling ? locked.status === 'cancelled' : locked.status === 'ordered' && alreadyStopped) {
+        return toPurchaseOrderResponse(order);
+      }
+
+      const hasReceipts = order.purchaseOrderItems.some(({ receivedQuantity }) => receivedQuantity > 0);
+      if (cancelling) {
+        if ((locked.status !== 'draft' && locked.status !== 'ordered') || hasReceipts) {
+          throw new ConflictException('Only purchase orders with no receipts can be cancelled');
+        }
+      } else if (
+        locked.status !== 'ordered' ||
+        !hasReceipts ||
+        !order.purchaseOrderItems.some(({ receivedQuantity, quantity }) => receivedQuantity < quantity)
+      ) {
+        throw new ConflictException('Only partially received purchase orders can stop receiving');
+      }
+
+      const notice = cancelling ? `Hủy đơn nhập: ${reason}` : `${stopReceivingTag}\n${reason}`;
+      const updated = await tx.purchaseOrder.update({
+        where,
+        data: {
+          ...(cancelling && { status: 'cancelled' as const }),
+          note: [locked.note, notice].filter(Boolean).join('\n\n'),
+        },
+        include: purchaseOrderInclude,
+      });
+      return toPurchaseOrderResponse(updated);
+    }, { isolationLevel: 'ReadCommitted' });
+  }
+}
+
+async function lockPurchaseOrder(
+  tx: Prisma.TransactionClient,
+  storeId: bigint,
+  purchaseOrderId: bigint,
+) {
+  const [order] = await tx.$queryRaw<{ code: string; status: string; note: string | null }[]>`
+    SELECT code, status::text, note FROM purchase_orders
+    WHERE id = ${purchaseOrderId} AND store_id = ${storeId}
+    FOR UPDATE
+  `;
+  if (!order) throw new NotFoundException('Purchase order not found in this store');
+  return order;
 }
 
 async function assertStoreMember(
@@ -296,6 +350,7 @@ function toPurchaseOrderResponse(order: Prisma.PurchaseOrderGetPayload<{
     supplier: { id: order.suppliers.id.toString(), name: order.suppliers.name },
     code: order.code,
     status: order.status,
+    receivingStopped: order.status === 'ordered' && isReceivingStopped(order.note),
     totalAmount: order.totalAmount.toString(),
     note: order.note,
     createdBy: order.createdBy.toString(),
