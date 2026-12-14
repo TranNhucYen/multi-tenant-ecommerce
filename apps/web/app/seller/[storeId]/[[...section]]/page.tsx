@@ -1,5 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { storePage } from '@/features/seller/api/client';
+import { CashCategoriesScreen } from '@/features/cash-ledger/components/cash-categories';
+import { CashLedgerScreen } from '@/features/cash-ledger/components/cash-ledger-screen';
 import { CategoriesScreen } from '@/features/categories/components/categories-screen';
 import {
   InventoryScreen,
@@ -38,6 +40,20 @@ export default async function StorePage({
   const path = section.join('/');
   if (!path) redirect(storePage(storeId, 'products'));
   switch (path) {
+    case 'cash-ledger':
+      return (
+        <CashLedgerScreen
+          key={storeId}
+          storeId={storeId}
+        />
+      );
+    case 'cash-ledger/categories':
+      return (
+        <CashCategoriesScreen
+          key={storeId}
+          storeId={storeId}
+        />
+      );
     case 'categories':
       return <CategoriesScreen storeId={storeId} />;
     case 'products':

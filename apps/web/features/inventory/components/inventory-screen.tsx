@@ -27,7 +27,10 @@ import { sellerLabels as labels } from '@/features/seller/constants/labels';
 import { useStoreData } from '@/features/seller/hooks/use-store-data';
 import { inventoryLabels as copy } from '../labels';
 import { catalogVariants, variantLabel, type LowStockPage } from '../types';
-import { CursorNavigation, useCursor } from './cursor-navigation';
+import {
+  CursorNavigation,
+  useCursor,
+} from '@/features/seller/components/cursor-navigation';
 
 export function InventoryScreen({ storeId }: { storeId: string }) {
   const products = useStoreData<Product[]>(storeId, '/products');

@@ -2,7 +2,7 @@
 
 import { Button, Group } from '@mantine/core';
 import { useState } from 'react';
-import { inventoryLabels as copy } from '../labels';
+import { sellerLabels as copy } from '../constants/labels';
 
 export function useCursor() {
   const [history, setHistory] = useState<string[]>([]);

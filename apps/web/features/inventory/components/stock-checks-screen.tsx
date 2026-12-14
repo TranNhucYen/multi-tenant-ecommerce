@@ -32,7 +32,10 @@ import { useStoreData } from '@/features/seller/hooks/use-store-data';
 import { useWarehouseRefresh } from '../hooks/use-warehouse-refresh';
 import { inventoryLabels as copy } from '../labels';
 import type { CursorPage, StockCheck } from '../types';
-import { CursorNavigation, useCursor } from './cursor-navigation';
+import {
+  CursorNavigation,
+  useCursor,
+} from '@/features/seller/components/cursor-navigation';
 
 export function StockChecksScreen({ storeId }: { storeId: string }) {
   const cursor = useCursor();
