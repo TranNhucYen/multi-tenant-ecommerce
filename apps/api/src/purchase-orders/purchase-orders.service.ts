@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { parsePositiveBigIntId } from '../authorization/pipes/positive-bigint-id.pipe';
+import { createWithGeneratedCode, type DocumentNumbering } from '../common/document-code';
 import { PrismaService } from '../prisma/prisma.service';
 import { readStockTime } from '../inventory/stock-lock';
 import { assertActiveStore, lockStoreStatus } from '../stores/assert-active-store';
@@ -48,7 +49,12 @@ export class PurchaseOrdersService {
     return toPurchaseOrderResponse(order);
   }
 
-  async create(storeId: bigint, actorId: bigint, data: CreatePurchaseOrderDto) {
+  async create(
+    storeId: bigint,
+    actorId: bigint,
+    data: CreatePurchaseOrderDto,
+    reserved?: DocumentNumbering,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       await assertActiveStore(tx, storeId);
       await assertStoreMember(tx, storeId, actorId);
@@ -87,17 +93,33 @@ export class PurchaseOrdersService {
         });
       }
 
-      const order = await tx.purchaseOrder.create({
-        data: {
-          storeId,
-          supplierId,
-          code: data.code.trim(),
-          status: 'draft',
-          totalAmount: total,
-          note: data.note?.trim() || null,
-          createdBy: actorId,
-          purchaseOrderItems: { create: itemData },
-        },
+      const fields = {
+        storeId,
+        supplierId,
+        status: 'draft' as const,
+        totalAmount: total,
+        note: data.note?.trim() || null,
+        createdBy: actorId,
+      };
+      const purchaseOrderItems = { create: itemData };
+      const code = data.code?.trim();
+      if (!reserved && code) {
+        const order = await tx.purchaseOrder.create({
+          data: { ...fields, code, purchaseOrderItems },
+          include: purchaseOrderInclude,
+        });
+        return toPurchaseOrderResponse(order);
+      }
+      const draft = await createWithGeneratedCode(tx, 'purchase_orders', (numbering) =>
+        tx.purchaseOrder.createManyAndReturn({
+          data: { ...fields, ...numbering },
+          skipDuplicates: true,
+        }),
+        reserved,
+      );
+      const order = await tx.purchaseOrder.update({
+        where: { id: draft.id, storeId },
+        data: { purchaseOrderItems },
         include: purchaseOrderInclude,
       });
       return toPurchaseOrderResponse(order);

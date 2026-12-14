@@ -6,6 +6,7 @@ import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { RequirePermissions } from '../authorization/decorators/require-permissions.decorator';
 import { PermissionsGuard } from '../authorization/guards/permission.guard';
 import { ParsePositiveBigIntIdPipe } from '../authorization/pipes/positive-bigint-id.pipe';
+import { DocumentCodeReservations } from '../common/document-code-reservations.service';
 import { CreatePurchaseInvoiceDto, RecordPurchasePaymentDto } from './dto/purchase-invoice.dto';
 import { PurchaseInvoicesService } from './purchase-invoices.service';
 
@@ -13,7 +14,19 @@ import { PurchaseInvoicesService } from './purchase-invoices.service';
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('stores/:storeId/purchase-invoices')
 export class PurchaseInvoicesController {
-  constructor(private readonly invoices: PurchaseInvoicesService) {}
+  constructor(
+    private readonly invoices: PurchaseInvoicesService,
+    private readonly codes: DocumentCodeReservations,
+  ) {}
+
+  @Post('reserve-code')
+  @RequirePermissions('purchase:pay')
+  reserveCode(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Req() request: Request & { authUser: AuthenticatedUser },
+  ) {
+    return this.codes.reserve('purchase_invoices', storeId, request.authUser.id);
+  }
 
   @Get('by-order/:purchaseOrderId')
   @RequirePermissions('purchase:view')
@@ -35,11 +48,18 @@ export class PurchaseInvoicesController {
 
   @Post()
   @RequirePermissions('purchase:pay')
-  create(
+  async create(
     @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Req() request: Request & { authUser: AuthenticatedUser },
     @Body() data: CreatePurchaseInvoiceDto,
   ) {
-    return this.invoices.create(storeId, data);
+    const reserved = await this.codes.read(
+      data.codeReservation,
+      'purchase_invoices',
+      storeId,
+      request.authUser.id,
+    );
+    return this.invoices.create(storeId, data, reserved);
   }
 
   @Get(':invoiceId/payments')

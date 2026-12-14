@@ -143,6 +143,51 @@ describeWithDatabase('Stock checks (PostgreSQL)', () => {
       .expect(201);
   }
 
+  it('generates distinct codes for concurrent drafts and skips a manually assigned code', async () => {
+    const { prisma } = database;
+    const shop = await fixture();
+    const { body: manual } = await api()
+      .post(shop.route)
+      .set(shop.auth)
+      .send({ code: ' KK-LEGACY ' })
+      .expect(201);
+    expect(manual.code).toBe('KK-LEGACY');
+    const reserved = `KK-${(BigInt(manual.id) + 1n).toString().padStart(6, '0')}`;
+    await prisma.stockCheck.update({
+      where: { id: BigInt(manual.id) },
+      data: { code: reserved },
+    });
+
+    const { body: preview } = await api()
+      .post(`${shop.route}/reserve-code`)
+      .set(shop.auth)
+      .expect(201);
+    const drafts = await Promise.all(
+      [
+        {},
+        { code: '  ', note: 'Count the front shelf' },
+        { codeReservation: preview.reservation },
+      ].map((data) =>
+        api().post(shop.route).set(shop.auth).send(data).expect(201),
+      ),
+    );
+    const codes = drafts.map(({ body }) => body.code);
+    expect(new Set(codes).size).toBe(drafts.length);
+    expect(codes).not.toContain(reserved);
+    expect(codes[2]).toBe(preview.code);
+    expect(drafts[1]?.body.note).toBe('Count the front shelf');
+    for (const { body } of drafts) {
+      expect(body).toMatchObject({
+        code: `KK-${String(body.id).padStart(6, '0')}`,
+        status: 'draft',
+        items: [],
+      });
+    }
+    await expect(
+      prisma.stockCheck.count({ where: { storeId: shop.storeId } }),
+    ).resolves.toBe(4);
+  });
+
   it('applies the difference to current stock after a sale and completes only once', async () => {
     const { prisma } = database;
     const shop = await fixture();

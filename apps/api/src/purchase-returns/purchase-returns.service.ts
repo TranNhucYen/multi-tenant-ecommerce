@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { createWithGeneratedCode, type DocumentNumbering } from '../common/document-code';
 import { Prisma, type CashTransaction, type PurchaseReturn } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { readStockTime } from '../inventory/stock-lock';
@@ -50,7 +51,12 @@ export class PurchaseReturnsService {
     };
   }
 
-  async create(storeId: bigint, actorId: bigint, data: CreatePurchaseReturnDto) {
+  async create(
+    storeId: bigint,
+    actorId: bigint,
+    data: CreatePurchaseReturnDto,
+    reserved?: DocumentNumbering,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       await assertActiveStore(tx, storeId);
       const supplierId = BigInt(data.supplierId);
@@ -89,16 +95,25 @@ export class PurchaseReturnsService {
         throw new BadRequestException('Return total exceeds the supported amount');
       }
 
-      const purchaseReturn = await tx.purchaseReturn.create({
-        data: {
-          storeId,
-          supplierId,
-          code: data.code,
-          reason: data.reason,
-          totalAmount,
-          createdBy: actorId,
-          purchaseReturnItems: { create: items },
-        },
+      const fields = { storeId, supplierId, reason: data.reason, totalAmount, createdBy: actorId };
+      const purchaseReturnItems = { create: items };
+      if (!reserved && data.code) {
+        const purchaseReturn = await tx.purchaseReturn.create({
+          data: { ...fields, code: data.code, purchaseReturnItems },
+          include: returnInclude,
+        });
+        return toReturnDetail(purchaseReturn);
+      }
+      const draft = await createWithGeneratedCode(tx, 'purchase_returns', (numbering) =>
+        tx.purchaseReturn.createManyAndReturn({
+          data: { ...fields, ...numbering },
+          skipDuplicates: true,
+        }),
+        reserved,
+      );
+      const purchaseReturn = await tx.purchaseReturn.update({
+        where: { id_storeId: { id: draft.id, storeId } },
+        data: { purchaseReturnItems },
         include: returnInclude,
       });
       return toReturnDetail(purchaseReturn);

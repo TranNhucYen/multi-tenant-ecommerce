@@ -5,6 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  createWithGeneratedCode,
+  type DocumentNumbering,
+} from '../common/document-code';
+import {
   Prisma,
   type CashTransaction,
   type PaymentStatu,
@@ -106,6 +110,7 @@ export class SalesReturnsService {
     orderId: bigint,
     actorId: bigint,
     data: CreateSalesReturnDto,
+    numbering?: DocumentNumbering,
   ) {
     return this.prisma.$transaction(
       async (tx) => {
@@ -122,20 +127,38 @@ export class SalesReturnsService {
           })),
           reserved,
         );
-        const document = await tx.salesReturn.create({
-          data: {
-            storeId,
-            orderId,
-            createdBy: actorId,
-            code: data.code,
-            reason: data.reason,
-            salesReturnItems: {
-              create: items.map(({ item, sold }) => ({
-                ...item,
-                unitPrice: sold.unitPrice,
-              })),
-            },
-          },
+        const fields = {
+          storeId,
+          orderId,
+          createdBy: actorId,
+          reason: data.reason,
+        };
+        const salesReturnItems = {
+          create: items.map(({ item, sold }) => ({
+            ...item,
+            unitPrice: sold.unitPrice,
+          })),
+        };
+        if (!numbering && data.code) {
+          const document = await tx.salesReturn.create({
+            data: { ...fields, code: data.code, salesReturnItems },
+            include: returnInclude,
+          });
+          return toReturnResponse(document);
+        }
+        const draft = await createWithGeneratedCode(
+          tx,
+          'sales_returns',
+          (numbering) =>
+            tx.salesReturn.createManyAndReturn({
+              data: { ...fields, ...numbering },
+              skipDuplicates: true,
+            }),
+          numbering,
+        );
+        const document = await tx.salesReturn.update({
+          where: { id_storeId: { id: draft.id, storeId } },
+          data: { salesReturnItems },
           include: returnInclude,
         });
         return toReturnResponse(document);

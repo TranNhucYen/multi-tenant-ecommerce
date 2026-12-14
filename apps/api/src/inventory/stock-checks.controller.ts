@@ -16,6 +16,7 @@ import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { RequirePermissions } from '../authorization/decorators/require-permissions.decorator';
 import { PermissionsGuard } from '../authorization/guards/permission.guard';
 import { ParsePositiveBigIntIdPipe } from '../authorization/pipes/positive-bigint-id.pipe';
+import { DocumentCodeReservations } from '../common/document-code-reservations.service';
 import {
   CreateStockCheckDto,
   ListStockChecksDto,
@@ -31,7 +32,18 @@ type AuthenticatedRequest = Request & { authUser: AuthenticatedUser };
 @RequirePermissions('stock_check:manage')
 @Controller('stores/:storeId/stock-checks')
 export class StockChecksController {
-  constructor(private readonly checks: StockChecksService) {}
+  constructor(
+    private readonly checks: StockChecksService,
+    private readonly codes: DocumentCodeReservations,
+  ) {}
+
+  @Post('reserve-code')
+  reserveCode(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.codes.reserve('stock_checks', storeId, request.authUser.id);
+  }
 
   @Get()
   list(
@@ -50,12 +62,18 @@ export class StockChecksController {
   }
 
   @Post()
-  create(
+  async create(
     @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
     @Req() request: AuthenticatedRequest,
     @Body() data: CreateStockCheckDto,
   ) {
-    return this.checks.create(storeId, request.authUser.id, data);
+    const reserved = await this.codes.read(
+      data.codeReservation,
+      'stock_checks',
+      storeId,
+      request.authUser.id,
+    );
+    return this.checks.create(storeId, request.authUser.id, data, reserved);
   }
 
   @Put(':checkId/items/:variantId/start')
