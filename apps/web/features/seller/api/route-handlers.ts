@@ -62,8 +62,18 @@ async function forwardSeller(request: NextRequest, path: string) {
   }
 }
 
-export function sellerRoute(path: string) {
-  return (request: NextRequest) => forwardSeller(request, path);
+function forwardedQuery(request: NextRequest, queryKeys: readonly string[]) {
+  const query = new URLSearchParams();
+  for (const key of queryKeys) {
+    const value = request.nextUrl.searchParams.get(key);
+    if (value) query.set(key, value);
+  }
+  return query.size ? `?${query}` : '';
+}
+
+export function sellerRoute(path: string, queryKeys: readonly string[] = []) {
+  return (request: NextRequest) =>
+    forwardSeller(request, path + forwardedQuery(request, queryKeys));
 }
 
 export function sellerStoreRoute<Params extends { storeId: string }>(
@@ -79,13 +89,10 @@ export function sellerStoreRoute<Params extends { storeId: string }>(
       return statusResponse(404);
     }
 
-    const query = new URLSearchParams();
-    for (const key of queryKeys) {
-      const value = request.nextUrl.searchParams.get(key);
-      if (value) query.set(key, value);
-    }
-    const path = endpoint(params);
-    return forwardSeller(request, query.size ? `${path}?${query}` : path);
+    return forwardSeller(
+      request,
+      endpoint(params) + forwardedQuery(request, queryKeys),
+    );
   };
 }
 

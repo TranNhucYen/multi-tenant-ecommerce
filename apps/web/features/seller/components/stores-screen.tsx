@@ -17,6 +17,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { SubmitEvent } from 'react';
+import { supportLabels } from '@/features/support/labels';
 import { sellerApi, storePage } from '../api/client';
 import type { Store } from '../api/types';
 import { sellerLabels as labels } from '../constants/labels';
@@ -60,7 +61,16 @@ export function StoresScreen() {
     >
       <Stack gap="md">
         <SellerPageHeader title={labels.stores}>
-          <Logout />
+          <Group gap="xs">
+            <Button
+              variant="subtle"
+              component={Link}
+              href="/seller/support"
+            >
+              {supportLabels.account}
+            </Button>
+            <Logout />
+          </Group>
         </SellerPageHeader>
         <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(310px,36%)]">
           <Stack
