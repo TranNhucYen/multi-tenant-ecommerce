@@ -82,7 +82,10 @@ export class AuthorizationService {
       storeId: role.storeId.toString(),
       code: role.code,
       name: role.name,
-      permissions: permissionsByRole.get(role.id) ?? [],
+      permissions: (permissionsByRole.get(role.id) ?? []).map((permission) => ({
+        ...permission,
+        id: permission.id.toString(),
+      })),
     }));
   }
 

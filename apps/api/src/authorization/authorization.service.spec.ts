@@ -2,6 +2,22 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { AuthorizationService } from './authorization.service';
 
 describe('AuthorizationService', () => {
+  it('returns JSON-safe identifiers for roles and their permissions', async () => {
+    const prisma = {
+      role: { findMany: async () => [{ id: 2n, storeId: 3n, code: null, name: 'Cashier' }] },
+      rolePermission: { findMany: async () => [{ roleId: 2n, permissionId: 5n }] },
+      permission: { findMany: async () => [{ id: 5n, code: 'order:view', description: 'View orders' }] },
+    };
+    const roles = await new AuthorizationService(prisma as never).listRoles(3n);
+    expect(roles).toEqual([{
+      id: '2',
+      storeId: '3',
+      code: null,
+      name: 'Cashier',
+      permissions: [{ id: '5', code: 'order:view', description: 'View orders' }],
+    }]);
+  });
+
   it('checks permissions through the active membership role in the requested store', async () => {
     const findMembership = jest
       .fn<(args: unknown) => Promise<{ status: 'active'; roleId: bigint }>>()
