@@ -8,6 +8,7 @@ import { PermissionsGuard } from '../authorization/guards/permission.guard';
 import { ParsePositiveBigIntIdPipe } from '../authorization/pipes/positive-bigint-id.pipe';
 import { DocumentCodeReservations } from '../common/document-code-reservations.service';
 import { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto';
+import { EndPurchaseReceivingDto } from './dto/end-purchase-receiving.dto';
 import { ReceivePurchaseOrderDto } from './dto/receive-purchase-order.dto';
 import { PurchaseOrdersService } from './purchase-orders.service';
 
@@ -82,6 +83,38 @@ export class PurchaseOrdersController {
       purchaseOrderId,
       request.authUser.id,
       data,
+    );
+  }
+
+  @Post(':purchaseOrderId/cancel')
+  @RequirePermissions('purchase:create')
+  cancel(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Param('purchaseOrderId', new ParsePositiveBigIntIdPipe('purchaseOrderId'))
+    purchaseOrderId: bigint,
+    @Body() { reason }: EndPurchaseReceivingDto,
+  ) {
+    return this.purchaseOrdersService.endReceiving(
+      storeId,
+      purchaseOrderId,
+      'cancel',
+      reason,
+    );
+  }
+
+  @Post(':purchaseOrderId/stop-receiving')
+  @RequirePermissions('purchase:create')
+  stopReceiving(
+    @Param('storeId', new ParsePositiveBigIntIdPipe('storeId')) storeId: bigint,
+    @Param('purchaseOrderId', new ParsePositiveBigIntIdPipe('purchaseOrderId'))
+    purchaseOrderId: bigint,
+    @Body() { reason }: EndPurchaseReceivingDto,
+  ) {
+    return this.purchaseOrdersService.endReceiving(
+      storeId,
+      purchaseOrderId,
+      'stop-receiving',
+      reason,
     );
   }
 }
