@@ -10,6 +10,7 @@ import { purchasingLabels } from '@/features/purchasing/labels';
 import { shippingLabels } from '@/features/shipping/labels';
 import { staffLabels } from '@/features/staff/labels';
 import { storeSettingsLabels } from '@/features/store-settings/labels';
+import { supportLabels } from '@/features/support/labels';
 import { storePage } from '../api/client';
 import { sellerLabels as labels } from '../constants/labels';
 
@@ -58,6 +59,10 @@ const groups = [
       ['settings/payment-methods', labels.paymentMethods],
       ['settings/shipping-carriers', shippingLabels.carriers],
     ],
+  },
+  {
+    title: supportLabels.navigation,
+    links: [['support', supportLabels.store]],
   },
 ] as const;
 
