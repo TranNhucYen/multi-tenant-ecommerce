@@ -22,6 +22,7 @@ export interface PurchaseOrder {
   code: string;
   supplier: Pick<Supplier, 'id' | 'name'>;
   status: keyof typeof purchasingLabels.orderStatuses;
+  receivingStopped: boolean;
   totalAmount: string;
   note: string | null;
   createdAt: string;
