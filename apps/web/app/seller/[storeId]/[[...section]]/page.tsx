@@ -34,6 +34,7 @@ import { MembersScreen } from '@/features/staff/components/members-screen';
 import { RolesScreen } from '@/features/staff/components/roles-screen';
 import { DomainsScreen } from '@/features/store-settings/components/domains-screen';
 import { SettingsScreen } from '@/features/store-settings/components/settings-screen';
+import { SupportScreen } from '@/features/support/components/support-screen';
 
 export default async function StorePage({
   params,
@@ -74,6 +75,8 @@ export default async function StorePage({
       return <SettingsScreen key={storeId} storeId={storeId} />;
     case 'settings/domains':
       return <DomainsScreen key={storeId} storeId={storeId} />;
+    case 'support':
+      return <SupportScreen key={storeId} storeId={storeId} />;
     case 'settings/shipping-carriers':
       return <CarriersScreen storeId={storeId} />;
     case 'pos':
