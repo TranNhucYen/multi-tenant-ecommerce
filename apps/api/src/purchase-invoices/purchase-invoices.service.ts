@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { createWithGeneratedCode, type DocumentNumbering } from '../common/document-code';
 import { Prisma, type CashTransaction, type PurchaseInvoice } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertActivePaymentMethod } from '../stores/assert-active-payment-method';
@@ -35,7 +36,11 @@ export class PurchaseInvoicesService {
     return payments.map(toPaymentResponse);
   }
 
-  async create(storeId: bigint, data: CreatePurchaseInvoiceDto) {
+  async create(
+    storeId: bigint,
+    data: CreatePurchaseInvoiceDto,
+    reserved?: DocumentNumbering,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       await assertActiveStore(tx, storeId);
       const purchaseOrderId = BigInt(data.purchaseOrderId);
@@ -50,16 +55,22 @@ export class PurchaseInvoicesService {
       }
 
       // Record the supplier document amount independently of goods already received.
-      const invoice = await tx.purchaseInvoice.create({
-        data: {
-          storeId,
-          purchaseOrderId,
-          code: data.code,
-          supplierInvoiceNo: data.supplierInvoiceNo,
-          totalAmount: new Prisma.Decimal(data.totalAmount),
-          issuedAt: data.issuedAt ? new Date(data.issuedAt) : undefined,
-        },
-      });
+      const fields = {
+        storeId,
+        purchaseOrderId,
+        supplierInvoiceNo: data.supplierInvoiceNo,
+        totalAmount: new Prisma.Decimal(data.totalAmount),
+        issuedAt: data.issuedAt ? new Date(data.issuedAt) : undefined,
+      };
+      const invoice = !reserved && data.code
+        ? await tx.purchaseInvoice.create({ data: { ...fields, code: data.code } })
+        : await createWithGeneratedCode(tx, 'purchase_invoices', (assigned) =>
+            tx.purchaseInvoice.createManyAndReturn({
+              data: { ...fields, ...assigned },
+              skipDuplicates: true,
+            }),
+            reserved,
+          );
       return toInvoiceResponse(invoice);
     }, { isolationLevel: 'ReadCommitted' });
   }

@@ -202,6 +202,43 @@ describeWithDatabase('Sales return documents (PostgreSQL)', () => {
     });
   }
 
+  it('saves the distinct codes shown before creating concurrent drafts', async () => {
+    const f = await fixture();
+    const payload = {
+      reason: 'Customer returned the goods',
+      items: [
+        { orderItemId: f.shirts.id.toString(), quantity: 1, restock: true },
+      ],
+    };
+    const previews = await Promise.all(
+      [1, 2].map(() =>
+        api().post(`${f.path}/reserve-code`).set(f.auth).expect(201),
+      ),
+    );
+    const drafts = await Promise.all(
+      previews.map(({ body }) =>
+        api()
+          .post(f.path)
+          .set(f.auth)
+          .send({ ...payload, codeReservation: body.reservation })
+          .expect(201),
+      ),
+    );
+    expect(new Set(drafts.map(({ body }) => body.code)).size).toBe(2);
+    expect(drafts.map(({ body }) => body.code)).toEqual(
+      previews.map(({ body }) => body.code),
+    );
+    for (const { body: draft } of drafts) {
+      expect(draft).toMatchObject({
+        code: `THB-${String(draft.id).padStart(6, '0')}`,
+        status: 'draft',
+        items: [
+          { orderItemId: f.shirts.id.toString(), quantity: 1, restock: true },
+        ],
+      });
+    }
+  });
+
   it('reserves quantities across concurrent drafts and releases a cancelled reservation', async () => {
     const f = await fixture();
     const foreign = await fixture();

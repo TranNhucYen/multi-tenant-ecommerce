@@ -15,6 +15,7 @@ import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { RequirePermissions } from '../authorization/decorators/require-permissions.decorator';
 import { PermissionsGuard } from '../authorization/guards/permission.guard';
 import { ParsePositiveBigIntIdPipe } from '../authorization/pipes/positive-bigint-id.pipe';
+import { DocumentCodeReservations } from '../common/document-code-reservations.service';
 import {
   CompleteSalesReturnDto,
   CreateSalesReturnDto,
@@ -32,7 +33,18 @@ type AuthenticatedRequest = Request & { authUser: AuthenticatedUser };
 @RequirePermissions('sales_return:manage')
 @Controller('stores/:storeId/orders/:orderId/sales-returns')
 export class SalesReturnsController {
-  constructor(private readonly returns: SalesReturnsService) {}
+  constructor(
+    private readonly returns: SalesReturnsService,
+    private readonly codes: DocumentCodeReservations,
+  ) {}
+
+  @Post('reserve-code')
+  reserveCode(
+    @Param('storeId', storeIdPipe) storeId: bigint,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.codes.reserve('sales_returns', storeId, request.authUser.id);
+  }
 
   @Get()
   list(
@@ -52,13 +64,25 @@ export class SalesReturnsController {
   }
 
   @Post()
-  create(
+  async create(
     @Param('storeId', storeIdPipe) storeId: bigint,
     @Param('orderId', orderIdPipe) orderId: bigint,
     @Req() request: AuthenticatedRequest,
     @Body() data: CreateSalesReturnDto,
   ) {
-    return this.returns.create(storeId, orderId, request.authUser.id, data);
+    const reserved = await this.codes.read(
+      data.codeReservation,
+      'sales_returns',
+      storeId,
+      request.authUser.id,
+    );
+    return this.returns.create(
+      storeId,
+      orderId,
+      request.authUser.id,
+      data,
+      reserved,
+    );
   }
 
   @Post(':returnId/complete')
