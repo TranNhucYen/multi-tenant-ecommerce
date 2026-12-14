@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Supplier } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertActiveStore } from '../stores/assert-active-store';
 import type { CreateSupplierDto } from './dto/create-supplier.dto';
+import type { UpdateSupplierDto } from './dto/update-supplier.dto';
 
 @Injectable()
 export class SuppliersService {
@@ -31,6 +32,21 @@ export class SuppliersService {
           note: data.note ?? null,
         },
       });
+      return toSupplierResponse(supplier);
+    });
+  }
+
+  async update(storeId: bigint, supplierId: bigint, { email, ...fields }: UpdateSupplierDto) {
+    return this.prisma.$transaction(async (transaction) => {
+      await assertActiveStore(transaction, storeId);
+      const [supplier] = await transaction.supplier.updateManyAndReturn({
+        where: { id: supplierId, storeId },
+        data: {
+          ...fields,
+          ...(email !== undefined && { email: email?.toLowerCase() ?? null }),
+        },
+      });
+      if (!supplier) throw new NotFoundException('Supplier not found in this store');
       return toSupplierResponse(supplier);
     });
   }
