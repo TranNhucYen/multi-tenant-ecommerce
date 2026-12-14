@@ -24,8 +24,6 @@ export const inventoryLabels = {
   damageConfirmation: 'Hàng xuất hủy hiện đang nằm trong tồn bán được.',
   baseQuantity: 'Số lượng theo đơn vị cơ bản',
   saved: 'Đã ghi nhận biến động kho.',
-  next: 'Trang sau',
-  previous: 'Trang trước',
   checks: 'Kiểm kê',
   newCheck: 'Lập phiếu kiểm kê',
   checkCode: 'Mã phiếu kiểm kê',

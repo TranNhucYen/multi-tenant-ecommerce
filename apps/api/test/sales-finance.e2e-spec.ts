@@ -393,6 +393,18 @@ describeWithDatabase('Sales finance (PostgreSQL)', () => {
       .send({ name: 'Operating cash' })
       .expect(201);
     const { id: categoryId } = category.body as { id: string };
+    await api()
+      .patch(`${path}/categories/${categoryId}`)
+      .set(f.auth)
+      .send({ name: 'Daily operations' })
+      .expect(200);
+    const categories = await api()
+      .get(`${path}/categories`)
+      .set(f.auth)
+      .expect(200);
+    expect(categories.body).toContainEqual(
+      expect.objectContaining({ id: categoryId, name: 'Daily operations' }),
+    );
     const createEntry = (
       type: 'receipt' | 'payment',
       amount: string,
@@ -443,6 +455,24 @@ describeWithDatabase('Sales finance (PostgreSQL)', () => {
       credit: { note: string };
     };
     expect(pair.debit.note).toBe(pair.credit.note);
+    const bankReceipts = await api()
+      .get(path)
+      .set(f.auth)
+      .query({ paymentMethodId: f.bankId, type: 'receipt' })
+      .expect(200);
+    expect(bankReceipts.body).toEqual({
+      entries: [pair.credit],
+      nextBeforeId: null,
+    });
+    const categoryPayments = await api()
+      .get(path)
+      .set(f.auth)
+      .query({ categoryId, type: 'payment' })
+      .expect(200);
+    expect(categoryPayments.body).toEqual({
+      entries: [expense.body],
+      nextBeforeId: null,
+    });
     const balances = await api()
       .get(`${path}/balances`)
       .set(f.auth)
