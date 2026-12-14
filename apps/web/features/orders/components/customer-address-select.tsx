@@ -31,19 +31,22 @@ function addressLabel(address: CustomerAddress) {
   return [receiverName, receiverPhone, location].join(' · ');
 }
 
-export function CustomerAddressSelect({
-  storeId,
-  customerId,
-  disabled,
-}: {
-  storeId: string;
-  customerId: string;
-  disabled?: boolean;
-}) {
-  const addresses = useStoreData<CustomerAddress[]>(
+export function useCustomerAddresses(storeId: string, customerId: string) {
+  return useStoreData<CustomerAddress[]>(
     storeId,
     `/customers/${customerId}/addresses`,
   );
+}
+
+export function CustomerAddressSelect({
+  addresses,
+  disabled,
+  required,
+}: {
+  addresses: ReturnType<typeof useCustomerAddresses>;
+  disabled?: boolean;
+  required?: boolean;
+}) {
   const options = (addresses.data ?? []).map((address) => ({
     value: address.id,
     label: addressLabel(address),
@@ -65,6 +68,7 @@ export function CustomerAddressSelect({
       data={options}
       searchable
       clearable
+      required={required}
       clearButtonProps={{ 'aria-label': copy.clearAddress }}
       disabled={disabled || !options.length}
       filter={({ options, search }) => {

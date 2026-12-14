@@ -46,12 +46,16 @@ import {
 } from '../api';
 import { useOrderRequest } from '../hooks/use-order-request';
 import { orderLabels as orderText } from '../labels';
-import { CustomerAddressSelect } from './customer-address-select';
+import {
+  CustomerAddressSelect,
+  useCustomerAddresses,
+} from './customer-address-select';
 import {
   CustomerSelect,
   useCustomerChoice,
   type CustomerChoice,
 } from './customer-select';
+import { ManualDeliveryFields } from './manual-delivery-fields';
 
 type CheckoutFields = {
   codes: string[];
@@ -61,6 +65,11 @@ type CheckoutFields = {
 };
 type ManualOrder = CheckoutFields & {
   customerId: string;
+  deliveryAddress?: {
+    receiverName: string;
+    receiverPhone: string;
+    address: string;
+  };
   completed: boolean;
   items: OrderLineInput[];
 };
@@ -145,39 +154,21 @@ function UnitFields({
   );
 }
 
-function CheckoutInputs({
-  storeId,
-  customerId,
-  disabled,
-}: {
-  storeId: string;
-  customerId?: string;
-  disabled?: boolean;
-}) {
+function ShippingFeeInput({ disabled }: { disabled?: boolean }) {
+  return (
+    <TextInput
+      name="shippingFee"
+      label={orderText.shippingFee}
+      inputMode="decimal"
+      pattern={moneyPattern}
+      disabled={disabled}
+    />
+  );
+}
+
+function CheckoutNotes() {
   return (
     <>
-      <SimpleGrid cols={{ base: 1, sm: 2 }}>
-        {customerId ? (
-          <CustomerAddressSelect
-            key={customerId}
-            storeId={storeId}
-            customerId={customerId}
-            disabled={disabled}
-          />
-        ) : (
-          <Select
-            label={orderText.shippingAddress}
-            placeholder={orderText.addressNeedsCustomer}
-            disabled
-          />
-        )}
-        <TextInput
-          name="shippingFee"
-          label={orderText.shippingFee}
-          inputMode="decimal"
-          pattern={moneyPattern}
-        />
-      </SimpleGrid>
       <TextInput
         name="codes"
         label={promotionLabels.codeInput}
@@ -234,10 +225,13 @@ export function ManualOrderScreen({ storeId }: { storeId: string }) {
   const nextRow = useRef(1);
   const addedRow = useRef<number | undefined>(undefined);
   const [invalid, setInvalid] = useState(false);
+  const [fulfillment, setFulfillment] = useState('pickup');
+  const [invalidDelivery, setInvalidDelivery] = useState(false);
+  const locked = request.pending || request.uncertain;
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!customer || request.pending || request.uncertain) return;
+    if (!customer || locked) return;
     const data = new FormData(event.currentTarget);
     const items = rows.map((id) => ({
       variantUnitId: readField(data, `unit${id}`),
@@ -252,9 +246,24 @@ export function ManualOrderScreen({ storeId }: { storeId: string }) {
         items.length;
     setInvalid(!valid);
     if (!valid) return;
+    const checkout = readCheckout(data);
+    const deliveryAddress =
+      fulfillment === 'delivery' && !checkout.addressId
+        ? {
+            receiverName: readField(data, 'receiverName'),
+            receiverPhone: readField(data, 'receiverPhone'),
+            address: readField(data, 'deliveryAddress'),
+          }
+        : undefined;
+    const missingDelivery = Boolean(
+      deliveryAddress && Object.values(deliveryAddress).some((value) => !value),
+    );
+    setInvalidDelivery(missingDelivery);
+    if (missingDelivery) return;
     request.submit({
-      ...readCheckout(data),
+      ...checkout,
       customerId: customer.id,
+      deliveryAddress,
       completed: readField(data, 'completion') === 'completed',
       items,
     });
@@ -274,8 +283,11 @@ export function ManualOrderScreen({ storeId }: { storeId: string }) {
             <CustomerSelect
               storeId={storeId}
               value={customer}
-              onChange={setCustomer}
-              disabled={request.pending || request.uncertain}
+              onChange={(next) => {
+                setCustomer(next);
+                setInvalidDelivery(false);
+              }}
+              disabled={locked}
             />
             <Title
               order={2}
@@ -344,11 +356,53 @@ export function ManualOrderScreen({ storeId }: { storeId: string }) {
             >
               {orderText.addLine}
             </Button>
-            <CheckoutInputs
-              storeId={storeId}
-              customerId={customer?.id}
-              disabled={request.pending || request.uncertain}
-            />
+            <Radio.Group
+              label={orderText.fulfillment}
+              value={fulfillment}
+              onChange={(next) => {
+                setFulfillment(next);
+                setInvalidDelivery(false);
+              }}
+            >
+              <SimpleGrid
+                cols={{ base: 1, sm: 2 }}
+                mt="xs"
+              >
+                <Radio
+                  value="pickup"
+                  label={orderText.pickup}
+                  disabled={locked}
+                />
+                <Radio
+                  value="delivery"
+                  label={orderText.delivery}
+                  disabled={locked}
+                />
+              </SimpleGrid>
+            </Radio.Group>
+            {fulfillment === 'delivery' && customer && (
+              <Stack
+                gap="sm"
+                onChange={() => setInvalidDelivery(false)}
+              >
+                <ManualDeliveryFields
+                  key={customer.id}
+                  storeId={storeId}
+                  customerId={customer.id}
+                  disabled={locked}
+                />
+                <ShippingFeeInput disabled={locked} />
+              </Stack>
+            )}
+            {invalidDelivery && (
+              <Alert
+                color="red"
+                role="alert"
+              >
+                {orderText.invalidDelivery}
+              </Alert>
+            )}
+            <CheckoutNotes />
             <Radio.Group
               name="completion"
               label={orderText.initialStatus}
@@ -578,11 +632,12 @@ function CustomerCart({
             }}
           >
             <Stack>
-              <CheckoutInputs
+              <CartDeliveryFields
                 storeId={storeId}
                 customerId={customerId}
                 disabled={locked}
               />
+              <CheckoutNotes />
               <ErrorNotice error={request.error} />
               {request.uncertain ? (
                 <>
@@ -607,5 +662,26 @@ function CustomerCart({
         )}
       </Stack>
     </Paper>
+  );
+}
+
+function CartDeliveryFields({
+  storeId,
+  customerId,
+  disabled,
+}: {
+  storeId: string;
+  customerId: string;
+  disabled: boolean;
+}) {
+  const addresses = useCustomerAddresses(storeId, customerId);
+  return (
+    <SimpleGrid cols={{ base: 1, sm: 2 }}>
+      <CustomerAddressSelect
+        addresses={addresses}
+        disabled={disabled}
+      />
+      <ShippingFeeInput />
+    </SimpleGrid>
   );
 }

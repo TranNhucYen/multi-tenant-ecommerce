@@ -303,13 +303,15 @@ export class OrdersService {
           settings.currencyCode,
         );
         const shippingFee = new Prisma.Decimal(data.shippingFee);
+        const deliveryAddress =
+          input.channel === 'manual' ? input.data.deliveryAddress : undefined;
         if (
           !settings.shippingEnabled &&
-          (shippingFee.gt(0) || data.addressId)
+          (shippingFee.gt(0) || data.addressId || deliveryAddress)
         ) {
           throw new BadRequestException('Shipping is disabled for this store');
         }
-        if (shippingFee.gt(0) && !data.addressId)
+        if (shippingFee.gt(0) && !data.addressId && !deliveryAddress)
           throw new BadRequestException('Shipping requires an address');
         const address = data.addressId
           ? await tx.customerAddress.findFirst({
@@ -347,8 +349,14 @@ export class OrdersService {
             discountAmount: pricing.orderDiscountAmount,
             shippingFee,
             totalAmount,
-            receiverName: address?.receiverName ?? customer.full_name,
-            receiverPhone: address?.receiverPhone ?? customer.phone,
+            receiverName:
+              deliveryAddress?.receiverName ??
+              address?.receiverName ??
+              customer.full_name,
+            receiverPhone:
+              deliveryAddress?.receiverPhone ??
+              address?.receiverPhone ??
+              customer.phone,
             shippingAddress: address
               ? [
                   address.addressLine,
@@ -356,7 +364,7 @@ export class OrdersService {
                   address.district,
                   address.province,
                 ].join(', ')
-              : null,
+              : (deliveryAddress?.address ?? null),
             note: data.note,
             orderItems: {
               create: items.map(
