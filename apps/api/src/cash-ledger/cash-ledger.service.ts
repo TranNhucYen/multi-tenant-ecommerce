@@ -11,6 +11,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { assertActivePaymentMethod } from '../stores/assert-active-payment-method';
 import { assertActiveStore, lockStoreStatus } from '../stores/assert-active-store';
+import { cashTransferPrefix } from './cash-ledger.constants';
 import type {
   CashLedgerQueryDto,
   RecordCashEntryDto,
@@ -221,7 +222,7 @@ export class CashLedgerService {
   }
 
   async transfer(storeId: bigint, actorId: bigint, data: TransferCashDto) {
-    const marker = `Cash transfer ${data.requestId} | `;
+    const marker = `${cashTransferPrefix}${data.requestId} | `;
     return this.prisma.$transaction(
       async (tx) => {
         await assertActiveStore(tx, storeId);

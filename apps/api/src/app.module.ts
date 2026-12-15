@@ -22,6 +22,7 @@ import { ShippingModule } from './shipping/shipping.module';
 import { SalesReturnsModule } from './sales-returns/sales-returns.module';
 import { PlatformAdminModule } from './platform-admin/platform-admin.module';
 import { SupportTicketsModule } from './support-tickets/support-tickets.module';
+import { ReportsModule } from './reports/reports.module';
 import { PrismaExceptionFilter } from './prisma/prisma-exception.filter';
 
 @Module({
@@ -43,6 +44,7 @@ import { PrismaExceptionFilter } from './prisma/prisma-exception.filter';
     SalesReturnsModule,
     PlatformAdminModule,
     SupportTicketsModule,
+    ReportsModule,
     ConfigModule.forRoot({ isGlobal: true }),
   ],
   controllers: [AppController],
