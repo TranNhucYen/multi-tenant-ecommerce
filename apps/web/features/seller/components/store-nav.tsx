@@ -7,6 +7,7 @@ import { cashLedgerLabels } from '@/features/cash-ledger/labels';
 import { inventoryLabels } from '@/features/inventory/labels';
 import { promotionLabels } from '@/features/promotions/labels';
 import { purchasingLabels } from '@/features/purchasing/labels';
+import { reportLabels } from '@/features/reports/labels';
 import { shippingLabels } from '@/features/shipping/labels';
 import { staffLabels } from '@/features/staff/labels';
 import { storeSettingsLabels } from '@/features/store-settings/labels';
@@ -42,7 +43,10 @@ const groups = [
   },
   {
     title: cashLedgerLabels.navigation,
-    links: [['cash-ledger', cashLedgerLabels.title]],
+    links: [
+      ['cash-ledger', cashLedgerLabels.title],
+      ['reports', reportLabels.title],
+    ],
   },
   {
     title: staffLabels.navigation,

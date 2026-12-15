@@ -29,6 +29,7 @@ import { PurchaseList } from '@/features/purchasing/components/purchase-list';
 import { PurchaseOrderDetail } from '@/features/purchasing/components/purchase-order-detail';
 import { PurchaseReturnDetail } from '@/features/purchasing/components/purchase-return-detail';
 import { SuppliersScreen } from '@/features/purchasing/components/suppliers-screen';
+import { ReportsScreen } from '@/features/reports/components/reports-screen';
 import { CarriersScreen } from '@/features/shipping/components/carriers-screen';
 import { MembersScreen } from '@/features/staff/components/members-screen';
 import { RolesScreen } from '@/features/staff/components/roles-screen';
@@ -45,6 +46,8 @@ export default async function StorePage({
   const path = section.join('/');
   if (!path) redirect(storePage(storeId, 'products'));
   switch (path) {
+    case 'reports':
+      return <ReportsScreen key={storeId} storeId={storeId} />;
     case 'cash-ledger':
       return (
         <CashLedgerScreen
